@@ -6,14 +6,35 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[build-dependencies]
+tauri-build = "2"
+
 [dependencies]
-gtk4-layer-shell = { version = "0.9", optional = true }
-gtk = { package = "gtk4", version = "0.11", features = ["v4_10"] }
 sillage-retrieval = { path = "../retrieval" }
-rustix = { version = "1", features = ["fs"] }
+tauri = { version = "2", features = ["macos-private-api", "custom-protocol"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+open = "5"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
 walkdir = "2"
 async-channel = "2"
 blake3 = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+gtk-layer-shell = { version = "0.8", features = ["v0_6"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tauri-plugin-clipboard-manager = "2"
+file_icon_provider = "1"
+png = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
 
 [dev-dependencies]
 tempfile = "3"
@@ -22,4 +43,4 @@ tempfile = "3"
 workspace = true
 
 [features]
-overlay = ["dep:gtk4-layer-shell"]
+overlay = ["dep:gtk-layer-shell"]

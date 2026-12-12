@@ -1,0 +1,19 @@
+{
+  "productName": "Sillage",
+  "identifier": "io.github.briolabs.sillage",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "macOSPrivateApi": true,
+    "windows": [{
+      "title": "Sillage", "label": "main", "width": 730, "height": 492,
+      "center": true, "resizable": false, "decorations": false, "visible": false,
+      "transparent": true, "alwaysOnTop": true, "skipTaskbar": true, "shadow": false
+    }],
+    "security": {
+      "capabilities": [{"identifier":"palette","windows":["main"],"permissions":["core:event:allow-listen","core:event:allow-unlisten"]}],
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": { "icon": ["icons/icon.png", "icons/icon.ico"] }
+}

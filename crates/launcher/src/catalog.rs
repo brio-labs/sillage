@@ -1,38 +1,49 @@
-use gtk::{gio, prelude::*};
+use base64::{Engine, engine::general_purpose::STANDARD};
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(not(target_os = "linux"))]
+mod bundles;
+#[cfg(not(target_os = "linux"))]
+use bundles as platform;
 
 pub struct App {
-    pub info: gio::AppInfo,
+    target: platform::Target,
     pub name: String,
     folded: String,
     executable: String,
 }
 
+impl App {
+    fn new(name: String, executable: String, target: platform::Target) -> Self {
+        Self {
+            folded: name.to_lowercase(),
+            executable: executable.to_lowercase(),
+            name,
+            target,
+        }
+    }
+
+    pub fn launch(&self) -> Result<(), String> {
+        platform::launch(&self.target).map_err(|_| format!("Could not open {}", self.name))
+    }
+
+    pub fn icon(&self) -> Option<String> {
+        let png = platform::icon(&self.target)?;
+        Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
+    }
+}
+
 pub fn installed() -> Vec<App> {
-    let mut apps = gio::AppInfo::all()
-        .into_iter()
-        .filter(|info| info.should_show())
-        .map(|info| {
-            let name = info.display_name().to_string();
-            let executable = info
-                .executable()
-                .and_then(|path| {
-                    path.file_name()
-                        .map(|name| name.to_string_lossy().to_lowercase())
-                })
-                .unwrap_or_default();
-            App {
-                folded: name.to_lowercase(),
-                name,
-                executable,
-                info,
-            }
-        })
-        .collect::<Vec<_>>();
+    let mut apps = platform::discover();
     apps.sort_by(|a, b| {
         a.folded
             .cmp(&b.folded)
-            .then_with(|| a.info.id().cmp(&b.info.id()))
+            .then_with(|| a.target.cmp(&b.target))
     });
+    apps.dedup_by(|a, b| a.target == b.target);
     apps
 }
 

@@ -1,0 +1,276 @@
+import {groups, scopes} from './palette.js'
+import {$, el, svg, keys, row, clearRows, button} from './elements.js'
+
+const {invoke} = window.__TAURI__.core
+const {listen} = window.__TAURI__.event
+const input = $('query'), results = $('results'), menu = $('menu')
+const mod = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
+const state = {scope: 'All', text: '', result: {apps: []}, hits: [], pins: new Set(), recent: []}
+let items = [], selected = 0, moved = false, settings = false, busy = false
+let version = 0, pending, lastReply, waiting = false, status = 'Sillage', toast
+const windowAction = action => invoke('window_action', {action})
+const current = () => items[selected]
+function notify(message) {
+  clearTimeout(toast)
+  $('status').textContent = message
+  toast = setTimeout(() => { $('status').textContent = status; toast = null }, 2000)
+}
+function updateStatus(message) {
+  status = message
+  if (!toast) $('status').textContent = status
+}
+function focusSearch() { if (!settings) input.focus({preventScroll:true}) }
+function select(index, scroll = true) {
+  $('row-' + selected)?.setAttribute('aria-selected', 'false')
+  selected = index
+  const node = $('row-' + selected)
+  node?.setAttribute('aria-selected', 'true')
+  if (node) input.setAttribute('aria-activedescendant', node.id)
+  else input.removeAttribute('aria-activedescendant')
+  if (scroll) node?.scrollIntoView({block: 'nearest'})
+  const label = settings ? 'Back to Search' : current()?.primary
+  $('primary').hidden = !label
+  $('primary').replaceChildren(label || '', ...keys(settings ? 'Esc' : 'Enter'))
+}
+function render() {
+  const keep = moved ? current()?.key : null
+  const top = results.scrollTop
+  clearRows()
+  items = []
+  for (const group of groups(state)) {
+    results.append(el('h2', '', group.label))
+    for (const item of group.rows) {
+      const index = items.push(item) - 1
+      const node = row(item, index)
+      node.onmousemove = e => {
+        if (menu.hidden && (e.movementX || e.movementY)) { moved = true; select(index, false) }
+      }
+      node.onclick = () => {select(index, false); run(item)}
+      node.oncontextmenu = e => {e.preventDefault(); select(index, false); actions()}
+      results.append(node)
+    }
+  }
+  if (!items.length) {
+    const empty = el('div', 'empty')
+    const calc = state.scope === 'Calculator'
+    const files = state.scope === 'Files' && !state.result.searching
+    const loading = waiting && ['Files', 'All'].includes(state.scope)
+    empty.append(svg(calc ? 'calc' : files ? 'folder' : 'search'), el('strong','',
+      calc ? 'Enter a calculation' : files ? 'No sources yet' : loading ? 'Searching files…' :
+      state.scope === 'Files' && !state.text ? 'Type to search your files' : 'No results'))
+    if (calc) empty.append(el('span', '', 'Try 24 * (8 + 2)'))
+    else if (!loading) {
+      const reset = el('button', '', files ? 'Add Files or Folders' : 'Search Everything')
+      reset.onclick = () => files ? showSettings() : setScope('All', true)
+      empty.append(reset)
+    }
+    results.append(empty)
+  }
+  results.scrollTop = keep ? top : 0
+  select(Math.max(0, items.findIndex(item => item.key === keep)), !!keep)
+}
+function acceptReply(reply) {
+  if (reply.serial !== state.result.serial || !waiting) return
+  waiting = false
+  state.hits = reply.items
+  const r = reply.report
+  const count = r ? [r.files + (r.files === 1 ? ' file' : ' files'),
+    r.skipped && r.skipped + ' skipped', r.limited && 'Limit reached'].filter(Boolean).join(' · ') : 'Index unavailable'
+  updateStatus(count)
+  render()
+}
+function search(refresh = false) {
+  const id = ++version
+  const text = input.value
+  closeMenu()
+  moved = false
+  waiting = false
+  pending = invoke('query', {text, refresh}).then(result => {
+    if (id !== version) return
+    Object.assign(state, {text, result, hits: []})
+    waiting = result.searching
+    if (!waiting) updateStatus('Sillage')
+    else if (refresh) updateStatus('Indexing…')
+    if (waiting && lastReply?.serial === result.serial) acceptReply(lastReply)
+    else render()
+  }).catch(err => notify(String(err)))
+  return pending
+}
+function setScope(scope, clear = false) {
+  state.scope = scope
+  $('scope').firstElementChild.textContent = scope
+  input.placeholder = ({All: 'Search apps, files, and commands…', Calculator: 'Enter a calculation…'})[scope] || 'Search ' + scope.toLowerCase() + '…'
+  if (clear) input.value = ''
+  focusSearch()
+  return search()
+}
+async function run(item, action = 'copy') {
+  if (busy || !item) return
+  closeMenu()
+  busy = true
+  try {
+    if (item.type === 'app') {
+      await invoke('launch', {id: item.id})
+      state.recent = [item.id, ...state.recent.filter(id => id !== item.id)].slice(0,4)
+    } else if (item.type === 'document') {
+      await invoke('document', {serial:item.serial, id:item.id, action})
+      if (action !== 'open') notify('Copied')
+    } else if (item.type === 'answer') {
+      await invoke('copy_calculation', {text:item.detail})
+      notify('Copied')
+    } else if (item.key === 'sources') await showSettings()
+    else if (item.key === 'calculator') await setScope('Calculator', true)
+    else if (item.key === 'refresh') await search(true)
+    else if (item.key === 'quit') await windowAction('quit')
+  } catch (error) {
+    notify(String(error))
+    if (item.type === 'document') search(true)
+  } finally { busy = false }
+}
+
+async function sources() {
+  const roots = await invoke('list_sources')
+  $('roots').replaceChildren()
+  for (const [id, [path, paused]] of roots.entries()) {
+    const line = el('div','source')
+    const label = el('span','name',path)
+    label.title = path
+    line.append(label, el('span','meta',paused ? 'Paused' : 'Active'),
+      button(paused ? 'Resume' : 'Pause', paused ? 'play' : 'pause', () => change(id,false)),
+      button('Remove source','close',() => change(id,true)))
+    $('roots').append(line)
+  }
+}
+async function edit(command, args) {
+  if (busy) return
+  busy = true
+  try {
+    if (await invoke(command, args) !== false) await Promise.all([sources(), search(true)])
+  } catch (error) { notify(String(error)) }
+  finally { busy = false }
+}
+const change = (id,remove) => edit('change_source', {id,remove})
+function showSettings(show = true) {
+  closeMenu()
+  settings = show
+  $('bar').hidden = results.hidden = show
+  $('settings').hidden = !show
+  select(selected,false)
+  if (show) { $('files').focus(); return sources() }
+  focusSearch()
+}
+
+let options = [], cursor = 0
+function closeMenu() {
+  menu.hidden = true
+  $('actions').setAttribute('aria-expanded', 'false')
+  $('scope').setAttribute('aria-expanded', 'false')
+}
+function highlight(index) {
+  options[cursor]?.classList.remove('active')
+  cursor = (index + options.length) % options.length
+  options[cursor].classList.add('active')
+  options[cursor].scrollIntoView({block:'nearest'})
+}
+function popup(entries, title, filter = false) {
+  if (!menu.hidden && menu.classList.contains('filter') === filter) return closeMenu()
+  closeMenu()
+  menu.replaceChildren()
+  menu.classList.toggle('filter', filter)
+  $(filter ? 'scope' : 'actions').setAttribute('aria-expanded', 'true')
+  if (title) menu.append(el('h2','',title))
+  options = []
+  for (const entry of entries) {
+    if (!entry) { menu.append(el('hr')); continue }
+    const [icon, name, shortcut, handler] = entry
+    const option = button(name, icon, () => {closeMenu(); focusSearch(); handler()})
+    option.setAttribute('role', 'menuitem')
+    option.append(el('span','',name), ...keys(...shortcut))
+    const index = options.push(option)-1
+    option.onmousemove = e => { if (e.movementX || e.movementY) highlight(index) }
+    menu.append(option)
+  }
+  menu.hidden = false
+  highlight(0)
+}
+function pin(item) {
+  if (state.pins.has(item.id)) state.pins.delete(item.id)
+  else state.pins.add(item.id)
+  render()
+}
+function actions() {
+  const item = !settings && current()
+  const entries = []
+  if (item) entries.push(['bolt',item.primary,['Enter'],() => run(item)])
+  if (item?.type === 'app') entries.push(['pin',state.pins.has(item.id) ? 'Unpin Application' : 'Pin Application',[mod,'P'],() => pin(item)])
+  if (item?.type === 'document') {
+    entries.push(['open','Open File',[mod,'O'],() => run(item,'open')])
+    if (item.line) entries.push(['copy','Copy Citation',[mod,'Shift','C'],() => run(item,'cite')],['file','Copy Path',[],() => run(item,'path')])
+  }
+  if (item) entries.push(null)
+  entries.push(settings ? ['back','Back to Search',['Esc'],() => showSettings(false)] :
+    ['folder','Manage Sources',[mod,','],() => showSettings()],
+    ['refresh','Refresh Sources',[mod,'R'],() => search(true)],null,
+    ['quit','Quit Sillage',[mod,'Q'],() => windowAction('quit')])
+  popup(entries, item?.name || 'Sillage')
+}
+function filters() {
+  popup(scopes.map((s,i) => [s === state.scope ? 'check' : ['search','grid','file','bolt'][i], s, [], () => setScope(s)]), '', true)
+}
+function escape() {
+  if (!menu.hidden) closeMenu()
+  else if (settings) showSettings(false)
+  else if (input.value) {input.value = ''; search()}
+  else if (state.scope !== 'All') setScope('All')
+  else windowAction('hide')
+}
+function keydown(e) {
+  if (e.isComposing) return
+  const key = e.key.toLowerCase(), cmd = e.ctrlKey || e.metaKey
+  const delta = key === 'arrowup' ? -1 : key === 'arrowdown' ? 1 : 0
+  if (key === 'escape') escape()
+  else if (cmd && key === 'k') actions()
+  else if (cmd && key === 'q') windowAction('quit')
+  else if (cmd && key === ',') showSettings()
+  else if (cmd && key === 'r') search(true)
+  else if (!menu.hidden) {
+    if (delta || key === 'tab') highlight(cursor + (delta || (e.shiftKey ? -1 : 1)))
+    else if (key === 'enter') options[cursor].click()
+    else { closeMenu(); focusSearch(); return }
+  } else if (settings) return
+  else if (key === 'tab') setScope(scopes[(scopes.indexOf(state.scope) + (e.shiftKey ? 3 : 1)) % scopes.length])
+  else if (delta && items.length) {moved = true; select((selected + delta + items.length) % items.length)}
+  else if (key === 'enter' && !e.repeat) pending.then(() => run(current()))
+  else if (cmd && key === 'p' && current()?.type === 'app') pin(current())
+  else if (cmd && key === 'o' && current()?.type === 'document') run(current(), 'open')
+  else if (cmd && e.shiftKey && key === 'c' && current()?.type === 'document') run(current(), 'cite')
+  else return
+  e.preventDefault()
+}
+document.addEventListener('keydown', keydown)
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest('#menu,#actions,#scope')) closeMenu()
+  if (!settings && e.target !== input) e.preventDefault()
+})
+document.addEventListener('contextmenu', e => e.preventDefault())
+$('bar').onmousedown = e => { if (e.button === 0 && !e.target.closest('button,input')) windowAction('drag') }
+input.oninput = () => search()
+$('actions').append(...keys(mod, 'K'))
+$('actions').onclick = actions
+$('scope').onclick = filters
+$('brand').onclick = () => showSettings(!settings)
+$('back').onclick = () => showSettings(false)
+$('files').onclick = () => edit('choose', {folders:false})
+$('folders').onclick = () => edit('choose', {folders:true})
+$('refresh').onclick = () => search(true)
+$('primary').onclick = () => settings ? showSettings(false) : run(current())
+window.onfocus = focusSearch
+async function start() {
+  await listen('documents', ({payload}) => {lastReply = payload; acceptReply(payload)})
+  await listen('summon', () => { showSettings(false); setScope('All', true) })
+  await search()
+  await document.fonts.ready
+  await windowAction('show')
+  focusSearch()
+}
+start().catch(error => { notify(String(error)); windowAction('show') })

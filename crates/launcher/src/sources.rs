@@ -1,10 +1,10 @@
 //! The launcher owns filesystem access. Only decoded text crosses into retrieval.
-use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
+mod access;
 use sillage_retrieval::{Evidence, Index};
 use std::collections::HashSet;
-use std::fs::File;
+
 use std::io::{self, Read};
-use std::os::unix::fs::MetadataExt;
+
 use std::path::{Path, PathBuf};
 use walkdir::{DirEntry, WalkDir};
 
@@ -34,14 +34,7 @@ struct Revision {
 }
 
 fn read(path: &Path) -> io::Result<(String, Revision)> {
-    let fd = openat2(
-        CWD,
-        path,
-        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
-        Mode::empty(),
-        ResolveFlags::NO_SYMLINKS,
-    )?;
-    let file = File::from(fd);
+    let (file, device, inode) = access::open(path)?;
     let meta = file.metadata()?;
     if !meta.is_file() || meta.len() > MAX_FILE {
         return Err(io::ErrorKind::InvalidData.into());
@@ -52,8 +45,8 @@ fn read(path: &Path) -> io::Result<(String, Revision)> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let revision = Revision {
-        device: meta.dev(),
-        inode: meta.ino(),
+        device,
+        inode,
         digest: blake3::hash(text.as_bytes()),
     };
     Ok((text, revision))
@@ -112,7 +105,7 @@ fn supported(path: &Path) -> bool {
     )
 }
 
-#[derive(Default, Debug, Clone, Copy)]
+#[derive(Default, Debug, Clone, Copy, serde::Serialize)]
 pub struct Report {
     pub files: usize,
     pub skipped: usize,
@@ -205,7 +198,7 @@ impl Collection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::symlink};
+    use std::fs;
 
     fn source(path: &Path) -> Source {
         Source {
@@ -216,10 +209,11 @@ mod tests {
 
     #[test]
     fn only_selected_sources_and_current_evidence() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("notes.md");
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        let file = dir.join("notes.md");
         fs::write(&file, "apple\npear").unwrap();
-        fs::write(dir.path().join("other.txt"), "sibling").unwrap();
+        fs::write(dir.join("other.txt"), "sibling").unwrap();
         let catalog = Collection::scan(&[source(&file)], || false)
             .unwrap()
             .unwrap();
@@ -233,30 +227,34 @@ mod tests {
         assert!(!hit.current());
     }
 
+    #[cfg(unix)]
     #[test]
     fn overlapping_sources_are_deduplicated_and_symlinks_are_excluded() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("visible.txt");
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        let file = dir.join("visible.txt");
         fs::write(&file, "apple").unwrap();
-        fs::write(dir.path().join(".private.md"), "secret").unwrap();
-        symlink(&file, dir.path().join("link.txt")).unwrap();
-        fs::write(dir.path().join("binary.txt"), b"a\0b").unwrap();
-        let catalog = Collection::scan(&[source(dir.path()), source(&file)], || false)
+        fs::write(dir.join(".private.md"), "secret").unwrap();
+        use std::os::unix::fs::symlink;
+        symlink(&file, dir.join("link.txt")).unwrap();
+        fs::write(dir.join("binary.txt"), b"a\0b").unwrap();
+        let catalog = Collection::scan(&[source(&dir), source(&file)], || false)
             .unwrap()
             .unwrap();
         assert_eq!(catalog.report.files, 1);
         assert!(catalog.search("secret").unwrap().is_empty());
         let hit = catalog.search("apple").unwrap().pop().unwrap();
-        fs::rename(&file, dir.path().join("moved.txt")).unwrap();
-        symlink(dir.path().join("moved.txt"), &file).unwrap();
+        fs::rename(&file, dir.join("moved.txt")).unwrap();
+        symlink(dir.join("moved.txt"), &file).unwrap();
         assert!(!hit.current());
     }
 
     #[test]
     fn pause_and_cancel_prevent_publication() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("notes.md"), "answer").unwrap();
-        let mut root = source(dir.path());
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        fs::write(dir.join("notes.md"), "answer").unwrap();
+        let mut root = source(&dir);
         assert!(
             Collection::scan(&[root.clone()], || true)
                 .unwrap()
