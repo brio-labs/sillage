@@ -33,17 +33,31 @@ cargo run --locked -p sillage
 ```
 
 Run the executable again to summon the resident window. You can bind it to a
-shortcut in desktop settings. Supported Wayland compositors use a centered
+shortcut in desktop settings. On Linux, build with
+`cargo build --release --locked -p sillage` and bind
+[`scripts/summon-linux.sh`](scripts/summon-linux.sh) for faster reactivation.
+It calls the resident window over the session bus using `gdbus`, then falls
+back to the release executable if needed. The script accepts an optional
+absolute executable path for other installations.
+
+Supported Wayland compositors use a centered
 overlay by default. To build without GTK layer shell, pass `--no-default-features`.
 The native file picker, installed app icons and text rasterization can vary by OS.
 
-Use Command in place of Ctrl on macOS. Pins and recent launches last for the session.
+Use Command in place of Ctrl and Option in place of Alt on macOS. Pins and recent
+launches last for the session. Choose **Appearance** in the actions menu to switch
+between [Aurora](docs/home.png), [Obsidian](docs/obsidian.png) and
+[Graphite](docs/graphite.png). Only the theme name is saved in local web storage.
+Animations respect the system reduced-motion preference.
 
 | Key | Action |
 | --- | --- |
 | ↑ / ↓ | Select a result |
 | Tab / Shift+Tab | Cycle through All, Applications, Files and Commands |
 | Ctrl+K | Open the selected result’s action menu |
+| Ctrl+T | Choose a theme |
+| Ctrl+J | Toggle the document preview for this session |
+| Alt+↑ / Alt+↓ | Move between matching lines or PDF pages in the preview |
 | Ctrl+P | Pin or unpin an application |
 | Ctrl+1 through Ctrl+9 | Activate a result by position |
 | Enter | Open an application, copy a calculation, passage or matched path |
@@ -57,6 +71,21 @@ Use Command in place of Ctrl on macOS. Pins and recent launches last for the ses
 Try `2 + 3 * (4 - 1)` or add a Markdown file containing “Café des Arts” and
 type `cafe des ar`. Click the Sillage mark or press Ctrl+, to manage access.
 
+### Reading results
+
+The panel expands when a document is selected. Text previews show up to 16 lines
+of context, with up to 1,024 characters per line. Markdown headings, bold text
+and inline code have lightweight formatting. Code keeps its indentation.
+Alt+↓ cycles through the first 128 matching lines plus the top-ranked line
+if needed. Enter copies the full selected passage, and Ctrl+Shift+C includes
+the path and original line number. For a file-name hit the preview starts at
+the top and Enter copies the path.
+
+Add PDF, JPEG or PNG files **individually** to search their names and preview
+them. Folder scans skip these formats. Click the preview to zoom. PDF pages
+are rendered locally on demand. Encrypted, oversized or complex documents
+may fail to render. There is no PDF text search or OCR yet.
+
 ### What gets indexed
 
 Only the paths selected in **Add files** or **Add folders** are in scope.
@@ -68,7 +97,7 @@ folders carefully. Ignore files such as `.gitignore` are not interpreted.
 An independently approved parent folder can still cover a paused child.
 
 The current session admits up to 10,000 files, 32 MiB of text, 300,000 lines,
-1 MiB per file and 32 directory levels. Use Ctrl+R after changes. Results
+1 MiB per text file, 8 MiB per media file and 32 directory levels. Use Ctrl+R after changes. Results
 are rechecked against the file before display and again before actions.
 An external viewer opens by path and may start at the beginning. Removing a
 source rebuilds the in-memory index and leaves the original files untouched.

@@ -35,10 +35,17 @@ job runs without installing desktop build dependencies.
 
 The desktop jobs also start the compiled debug app with `SILLAGE_CHECK_UI=1`.
 The [in-app check](crates/launcher/tests/render.js) verifies the font, logical
-dimensions, selected row, actions menu and a live calculation. Run it in an
+dimensions, theme switching, selection position, actions and a live calculation. Run it in an
 isolated session with no resident instance. The environment switch only exists
 in debug builds. For a visual review compare application suggestions, a document
 query and the Ctrl+K menu with the captures linked from the README.
+
+For document changes, add a file containing two lines with the same search term.
+Use Alt+Down to change lines, copy a citation and compare it with the original.
+Toggle the preview with Ctrl+J. Edit the file externally and check that another
+copy fails until the index refreshes. Add an image and a two-page PDF as
+individual files and verify zoom, paging and dismissal. Test the same views
+in all three themes, then repeat with reduced motion.
 
 For layer shell changes run `cargo clippy --locked --workspace --all-features --all-targets -- -D warnings`
 and `cargo test --locked --workspace --all-features` with GTK 3 layer shell installed.
@@ -63,3 +70,28 @@ profile on both revisions. Report ranking regressions alongside timing, peak
 memory and idle CPU. Measure activation to first frame, key to visible results
 and cancellation under indexing separately. Avoid hard timing thresholds on
 shared CI workers. Use synthetic data for public artifacts.
+
+### Linux launcher measurements
+
+One local run compared release builds on the same laptop in powersave mode.
+Each process used an isolated 1600 × 1000 Xvfb desktop at 96 DPI, the same
+application catalog and no document sources. After three warm-ups, 20
+iterations injected `f` via XTest, sampled the first result for a pixel
+change, cleared the query and hid the launcher. Each iteration then timed
+spawning the activation command until X11 reported the window as viewable.
+This excludes completion of the opening animation. Values are median / p95.
+
+| Build and activation method | Map resident window | First changed result pixels |
+| --- | ---: | ---: |
+| `2b09434` executable | 94.3 / 121.0 ms | 33.5 / 52.2 ms |
+| New executable | 75.4 / 99.1 ms | 40.2 / 52.4 ms |
+| New build via `scripts/summon-linux.sh` | 15.6 / 19.4 ms | 35.6 / 38.2 ms |
+
+The shortcut helps activation. The input samples do not establish an improvement
+in typing latency. With the window hidden, proportional memory from
+`smaps_rollup` for the process tree was 254 MiB before and 260–261 MiB after.
+The eight-second CPU samples were 0.25% before and 0.25–0.38% after.
+The Linux executable grew from 17.0 to 25.7 MiB with local media rendering.
+Repeat on a hardware-accelerated desktop before drawing conclusions about
+frame rate, typing or idle resource use. This run missed the 16 ms input,
+100 MiB memory and 0.1% idle CPU targets.

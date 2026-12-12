@@ -23,7 +23,7 @@ The table summarizes product decisions without reproducing private transcripts.
 ## Architecture today
 
 - **[Retrieval](../crates/retrieval/src/lib.rs)** owns an in-memory SQLite FTS5 index.
-  The interface is `new`, `put`, `remove` and `search`. A transaction replaces all
+  The interface is `new`, `put`, `remove`, `search` and `matching_lines`. A transaction replaces all
   lines of a document together. Bound literal terms, prefix matching on the last
   word and weighted BM25 provide a baseline. Each title and nonblank line is a
   separate searchable row. This favors precise citations and misses phrases
@@ -41,6 +41,12 @@ The table summarizes product decisions without reproducing private transcripts.
   limits and evidence checks. It compares device or volume, file ID and content digest on
   reopen. The external viewer receives a path after that check. A file can still
   change between validation and the viewer opening it.
+- **[Preview](../crates/launcher/src/sources/preview.rs)** reads verified bytes
+  for a current result, produces a short text excerpt or rasterizes a media
+  file on a background thread. One render runs at a time. A serial check
+  rejects superseded searches and a separate UI counter rejects late selection
+  changes. The renderer never receives a filesystem read command. It builds
+  text nodes for document contents. Theme names persist separately from queries.
 - **[Worker](../crates/launcher/src/worker.rs)** owns the index on one background
   thread. The queue retains the most recent request. A source change advances a
   generation so older scans stop between entries. Replies carry a query serial
