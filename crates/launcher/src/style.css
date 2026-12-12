@@ -1,0 +1,22 @@
+window { background: transparent; color: #f4f3fa; font-family: "Inter", "Cantarell", sans-serif; font-size: 15px; }
+.frame { background: #191a21; border: 1px solid #44444f; border-radius: 17px; }
+.header { padding: 13px 17px 13px 21px; border-bottom: 1px solid #30313b; }
+entry, entry:focus, entry:focus-within { font-size: 19px; color: #fafaff; background: transparent; padding: 0; border: none; box-shadow: none; outline: none; caret-color: #b9a2ff; }
+entry placeholder { color: #9394a6; }
+button { border: none; background: transparent; color: #b4b5c8; border-radius: 8px; padding: 8px; box-shadow: none; min-height: 20px; min-width: 20px; }
+button:hover, button:focus-visible { background: #373847; color: white; }
+button.primary { padding: 8px 15px; color: #e5dcff; background: #37304f; font-weight: 600; }
+button.primary:hover { background: #4a4067; }
+list { background: transparent; color: #f2f2f7; padding: 8px; }
+row { border-radius: 10px; padding: 0; margin: 1px 0; }
+row:hover { background: #262730; }
+row:selected, row:selected:hover { background: #37324d; color: white; }
+.result { padding: 7px 15px; min-height: 32px; }
+.name { font-weight: 500; }
+.kind, .secondary, .empty, .status { color: #a4a6b8; font-size: 13px; }
+row:selected .kind, row:selected .secondary { color: #cec3f4; }
+.empty { padding-top: 115px; font-size: 16px; }
+.footer { border-top: 1px solid #30313b; padding: 11px 22px; }
+.hint { color: #d3d0e3; font-size: 13px; font-weight: 500; }
+.heading { font-size: 18px; font-weight: 600; }
+.body { padding: 18px 24px; }

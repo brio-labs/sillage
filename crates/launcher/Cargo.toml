@@ -1,0 +1,25 @@
+[package]
+name = "sillage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+gtk4-layer-shell = { version = "0.9", optional = true }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_10"] }
+sillage-retrieval = { path = "../retrieval" }
+rustix = { version = "1", features = ["fs"] }
+walkdir = "2"
+async-channel = "2"
+blake3 = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
+
+[features]
+overlay = ["dep:gtk4-layer-shell"]
