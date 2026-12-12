@@ -1,0 +1,13 @@
+[package]
+name = "sillage-retrieval"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "In-memory, source-grounded lexical retrieval for local applications"
+
+[dependencies]
+rusqlite = { version = "0.44", features = ["bundled"] }
+
+[lints]
+workspace = true
