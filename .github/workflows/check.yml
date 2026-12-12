@@ -43,3 +43,8 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - run: cargo build --locked -p sillage
       - run: cargo test --locked --workspace --all-targets
+      - name: Check the native webview
+        timeout-minutes: 2
+        env:
+          SILLAGE_CHECK_UI: '1'
+        run: cargo run --locked -p sillage

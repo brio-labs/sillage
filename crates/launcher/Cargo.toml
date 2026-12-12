@@ -43,4 +43,5 @@ tempfile = "3"
 workspace = true
 
 [features]
+default = ["overlay"]
 overlay = ["dep:gtk-layer-shell"]

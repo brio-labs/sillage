@@ -51,7 +51,22 @@ export function clearRows() {
   visible.disconnect()
   $('results').replaceChildren()
 }
-export function row(item, index) {
+function excerpt(text, query) {
+  const node = el('small')
+  // Only literal words are highlighted. Document text is never interpreted as HTML.
+  const terms = query.match(/[\p{L}\p{N}]+/gu)
+  if (!terms) { node.textContent = text; return node }
+  const pattern = new RegExp(terms.join('|'), 'giu')
+  let from = 0
+  for (const match of text.matchAll(pattern)) {
+    if (!from && match.index > 50) { node.append('…'); from = match.index - 28 }
+    node.append(text.slice(from, match.index), el('mark','',match[0]))
+    from = match.index + match[0].length
+  }
+  node.append(text.slice(from))
+  return node
+}
+export function row(item, index, query) {
   const node = el('div', 'row ' + item.type)
   node.id = 'row-' + index
   node.setAttribute('role', 'option')
@@ -67,7 +82,7 @@ export function row(item, index) {
   }
   const info = el('div', 'info')
   info.append(el('div', '', item.name))
-  if (item.detail) info.append(el('small', '', item.detail))
+  if (item.detail) info.append(item.type === 'document' ? excerpt(item.detail, query) : el('small', '', item.detail))
   node.append(info)
   if (item.pinned) node.append(svg('pin'))
   if (item.meta) node.append(el('span', 'meta', item.meta))

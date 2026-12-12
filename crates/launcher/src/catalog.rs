@@ -63,11 +63,13 @@ fn score(name: &str, executable: &str, query: &str) -> Option<u8> {
         Some(0)
     } else if name.starts_with(query) || executable == query {
         Some(1)
+    } else if name.split_whitespace().any(|word| word.starts_with(query)) {
+        Some(2)
     } else if query
         .split_whitespace()
         .all(|word| name.contains(word) || executable.contains(word))
     {
-        Some(2)
+        Some(3)
     } else if query.chars().count() > 1
         && name
             .split_whitespace()
@@ -75,7 +77,7 @@ fn score(name: &str, executable: &str, query: &str) -> Option<u8> {
             .collect::<String>()
             .starts_with(query)
     {
-        Some(3)
+        Some(4)
     } else {
         None
     }
@@ -84,7 +86,8 @@ fn score(name: &str, executable: &str, query: &str) -> Option<u8> {
 #[test]
 fn name_beats_prefix_and_acronym() {
     assert!(score("code", "code", "code").unwrap() < score("code editor", "", "code").unwrap());
-    assert_eq!(score("visual studio code", "code", "vsc"), Some(3));
+    assert_eq!(score("visual studio code", "code", "vsc"), Some(4));
+    assert!(score("mozilla firefox", "firefox", "fi") < score("libreoffice", "", "fi"));
     assert_eq!(score("terminal", "foot", "foot"), Some(1));
     assert_eq!(score("terminal", "foot", "rm -rf"), None);
 }

@@ -44,6 +44,12 @@ fn main() {
             session::change_source,
             session::list_sources,
         ])
-        .run(tauri::generate_context!())
-        .expect("Sillage could not start");
+        .build(tauri::generate_context!())
+        .expect("Sillage could not start")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if matches!(_event, tauri::RunEvent::Reopen { .. }) {
+                desktop::summon(_app);
+            }
+        });
 }

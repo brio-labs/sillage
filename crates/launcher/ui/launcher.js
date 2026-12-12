@@ -41,7 +41,7 @@ function render() {
     results.append(el('h2', '', group.label))
     for (const item of group.rows) {
       const index = items.push(item) - 1
-      const node = row(item, index)
+      const node = row(item, index, state.text)
       node.onmousemove = e => {
         if (menu.hidden && (e.movementX || e.movementY)) { moved = true; select(index, false) }
       }
@@ -60,8 +60,8 @@ function render() {
       state.scope === 'Files' && !state.text ? 'Type to search your files' : 'No results'))
     if (calc) empty.append(el('span', '', 'Try 24 * (8 + 2)'))
     else if (!loading) {
-      const reset = el('button', '', files ? 'Add Files or Folders' : 'Search Everything')
-      reset.onclick = () => files ? showSettings() : setScope('All', true)
+      const reset = el('button', '', files ? 'Add Files or Folders' : state.scope === 'All' ? 'Clear Search' : 'Search Everything')
+      reset.onclick = () => files ? showSettings() : setScope('All', state.scope === 'All')
       empty.append(reset)
     }
     results.append(empty)
@@ -131,11 +131,16 @@ async function run(item, action = 'copy') {
 async function sources() {
   const roots = await invoke('list_sources')
   $('roots').replaceChildren()
+  if (!roots.length) {
+    const hint = el('div', 'empty')
+    hint.append(svg('folder'), el('strong','','No sources added'), el('span','','Choose files or folders above to start searching.'))
+    $('roots').append(hint)
+  }
   for (const [id, [path, paused]] of roots.entries()) {
     const line = el('div','source')
     const label = el('span','name',path)
     label.title = path
-    line.append(label, el('span','meta',paused ? 'Paused' : 'Active'),
+    line.append(svg('folder'), label, el('span','meta',paused ? 'Paused' : 'Active'),
       button(paused ? 'Resume' : 'Pause', paused ? 'play' : 'pause', () => change(id,false)),
       button('Remove source','close',() => change(id,true)))
     $('roots').append(line)
@@ -241,6 +246,7 @@ function keydown(e) {
   else if (key === 'tab') setScope(scopes[(scopes.indexOf(state.scope) + (e.shiftKey ? 3 : 1)) % scopes.length])
   else if (delta && items.length) {moved = true; select((selected + delta + items.length) % items.length)}
   else if (key === 'enter' && !e.repeat) pending.then(() => run(current()))
+  else if (cmd && /^[1-9]$/.test(key)) run(items[Number(key)-1])
   else if (cmd && key === 'p' && current()?.type === 'app') pin(current())
   else if (cmd && key === 'o' && current()?.type === 'document') run(current(), 'open')
   else if (cmd && e.shiftKey && key === 'c' && current()?.type === 'document') run(current(), 'cite')
@@ -269,6 +275,7 @@ async function start() {
   await listen('documents', ({payload}) => {lastReply = payload; acceptReply(payload)})
   await listen('summon', () => { showSettings(false); setScope('All', true) })
   await search()
+  await document.fonts.load('500 14px Inter')
   await document.fonts.ready
   await windowAction('show')
   focusSearch()

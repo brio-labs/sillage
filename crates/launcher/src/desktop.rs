@@ -12,7 +12,26 @@ pub fn summon(app: &AppHandle) {
 #[tauri::command]
 pub fn window_action(window: WebviewWindow, action: &str) -> Result<(), String> {
     match action {
-        "show" => window.show().and_then(|_| window.set_focus()),
+        "show" => {
+            window.show().map_err(|e| e.to_string())?;
+            #[cfg(debug_assertions)]
+            if std::env::var_os("SILLAGE_CHECK_UI").is_some() {
+                window
+                    .eval(include_str!("../tests/render.js"))
+                    .map_err(|e| e.to_string())?;
+            }
+            window.set_focus()
+        }
+        #[cfg(debug_assertions)]
+        result
+            if result.starts_with("check:") && std::env::var_os("SILLAGE_CHECK_UI").is_some() =>
+        {
+            println!("Webview {result}");
+            window
+                .app_handle()
+                .exit(if result == "check:ok" { 0 } else { 1 });
+            Ok(())
+        }
         "hide" => window.hide(),
         "drag" => window.start_dragging(),
         "quit" => {

@@ -1,10 +1,10 @@
 @font-face { font-family: Inter; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap }
 :root { color-scheme: dark; font: 14px Inter, sans-serif; color: #f0eff5; --muted: #9c9da8; --line: #ffffff19; --accent: #c1b6ff }
 * { box-sizing: border-box }
-body { margin: 0; height: 100vh; display: grid; padding: 11px 12px 15px; background: transparent; user-select: none; -webkit-user-select: none; -webkit-font-smoothing: antialiased; overflow: hidden }
+body { margin: 0; height: 100vh; display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); padding: 11px 12px 15px; background: transparent; user-select: none; -webkit-user-select: none; -webkit-font-smoothing: antialiased; overflow: hidden }
 [hidden],.symbols { display: none !important }
 main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 17px;
-  background: radial-gradient(ellipse at 12% -40%, #524a7338, transparent 68%), linear-gradient(120deg,#202025,#1c1c20 75%);
+  background: radial-gradient(ellipse at 5% -18%, #68589642, transparent 62%), radial-gradient(ellipse at 100% 125%, #38477436, transparent 55%), linear-gradient(125deg,#202026,#19191f 75%);
   border: 1px solid #ffffff30; box-shadow: inset 0 1px #ffffff0b, 0 5px 13px #0005, 0 1px 3px #0005; overflow: hidden }
 svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; flex: none }
 button,input { color: inherit; background: none; font: inherit; padding: 0; border: 0; outline: none; letter-spacing: -.025em }
@@ -13,7 +13,7 @@ button:focus-visible { box-shadow: inset 0 0 0 1px var(--accent) }
 button:hover { background: #ffffff0d; color: #fff }
 header { display: flex; align-items: center; height: 65px; padding: 0 18px 0 22px; gap: 14px; border-bottom: 1px solid var(--line); flex: none }
 .glass { width: 22px; height: 22px; color: #bdbdc8; stroke-width: 1.95 }
-input { font-size: 19px; line-height: 28px; flex: 1; min-width: 0; caret-color: var(--accent); font-weight: 420; letter-spacing: -.036em }
+input { font-size: 19.5px; line-height: 28px; flex: 1; min-width: 0; caret-color: var(--accent); font-weight: 420; letter-spacing: -.026em }
 input::placeholder { color: #9898a5; opacity: 1 }
 #scope { background: #ffffff0c; padding: 6px 9px 6px 12px; font-size: 12.5px; font-weight: 500; gap: 9px; color: #d3d2db; border: 1px solid #ffffff0c }
 #scope:hover,#scope[aria-expanded=true] { background: #ffffff18 }
@@ -21,8 +21,8 @@ input::placeholder { color: #9898a5; opacity: 1 }
 #results,.manage { overflow-y: auto; padding: 6px 9px 9px; scroll-padding: 7px; flex: 1; min-height: 0; scrollbar-width: none }
 ::-webkit-scrollbar { display: none }
 h2 { font-size: 12px; letter-spacing: -.012em; font-weight: 510; color: var(--muted); margin: 0; height: 32px; display: flex; align-items: center; padding: 0 13px }
-.row { display: flex; align-items: center; cursor: pointer; gap: 13px; padding: 0 13px; min-height: 45px; border-radius: 9px; font-size: 14.5px; font-weight: 480; letter-spacing: -.025em }
-.row[aria-selected=true],#menu .active { background: linear-gradient(105deg,#ffffff1b,#ffffff14); box-shadow: inset 0 0 0 1px #ffffff06 }
+.row { display: flex; align-items: center; cursor: pointer; gap: 13px; padding: 0 13px; min-height: 45px; border-radius: 9px; font-size: 14.5px; font-weight: 505; letter-spacing: -.025em }
+.row[aria-selected=true],#menu .active { background: linear-gradient(105deg,#d4cdff24,#dadbff16); box-shadow: inset 0 0 0 1px #ffffff06 }
 .row[aria-selected=true] { color: #fff }
 .row .info { flex: 1; min-width: 0; line-height: 20px }
 .info div,.info small,.name,#status,#menu h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
@@ -38,7 +38,7 @@ h2 { font-size: 12px; letter-spacing: -.012em; font-weight: 510; color: var(--mu
 .mint { background: linear-gradient(145deg,#4ddab1,#129a83) }
 .orange { background: linear-gradient(145deg,#ffb966,#ea6e44) }
 .rose { background: linear-gradient(145deg,#f891af,#cd4a83) }
-.document { min-height: 54px }
+.document { min-height: 51px }
 .document .tile { width: 30px; height: 30px; border-radius: 8px }
 .pin { color: #a7a5b4; width: 14px; height: 14px }
 footer { border-top: 1px solid var(--line); display: flex; align-items: center; background: #ffffff04; height: 46px; padding: 0 10px 0 12px; flex: none; gap: 4px }
@@ -74,6 +74,11 @@ p { font-size: 12.5px; color: #a6a6b0; line-height: 1.6; margin: 13px 0; letter-
 .empty svg { width: 33px; height: 33px; stroke-width: 1.4; color: var(--accent) }
 .empty strong { font-size: 16px; font-weight: 510; letter-spacing: -.03em; color: #eeedf4 }
 .empty button { background: #ffffff0f; padding: 8px 13px; margin-top: 5px }
-.answer { margin-top: 6px; height: 134px; text-align: center; justify-content: center; background: radial-gradient(circle at 50% 140%,#776ab334,transparent 70%) }
+.answer[aria-selected] { margin-top: 6px; height: 144px; text-align: center; justify-content: center; background: radial-gradient(ellipse at 25% 145%,#8576ff3d,transparent 75%), radial-gradient(ellipse at 95% -35%,#619eff28,transparent 66%),#ffffff06; box-shadow: inset 0 0 0 1px #cec2ff1c; border-radius: 12px }
 .answer .info div { font-size: 32px; line-height: 45px; font-weight: 530; letter-spacing: -.045em; color: #e4dfff }
 .answer .info small { font-size: 14px }
+#roots .empty { height: 172px; font-size: 13px; color: var(--muted) }
+#roots .empty strong { font-size: 15px }
+.source > svg { color: var(--accent) }
+mark { font-weight: 560; background: transparent; color: #d3cbff }
+[aria-selected=true] mark { color: #edeaff }
