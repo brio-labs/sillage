@@ -57,3 +57,15 @@ fn hostile_punctuation_and_disjoint_lines_do_not_broaden_results() {
     }
     assert_eq!(index.search("\"(alpha*\")", 1).unwrap().len(), 1);
 }
+
+#[test]
+fn matching_lines_preserve_source_order_and_ignore_title_and_neighbors() {
+    let mut index = Index::new().unwrap();
+    index.put(1, "Café", "cafe\r\n\ncaféteria\nCafé").unwrap();
+    index.put(2, "Other", "cafe").unwrap();
+    assert_eq!(index.matching_lines(1, "CAFÉ", 10).unwrap(), [1, 3, 4]);
+    assert_eq!(index.matching_lines(1, "caf", 2).unwrap(), [1, 3]);
+    assert!(index.matching_lines(1, "!!!", 5).unwrap().is_empty());
+    index.remove(1).unwrap();
+    assert!(index.matching_lines(1, "cafe", 5).unwrap().is_empty());
+}
