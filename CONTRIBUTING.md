@@ -14,7 +14,7 @@ instructions together. Write commits and pull requests in English.
    with synthetic data. Report untested environments and any change to permissions,
    retention or resource use.
 5. Make conventional commits such as `fix(launcher): ignore superseded file hits`.
-   Open a focused pull request. Review its diff and both CI jobs before merging.
+   Open a focused pull request. Review its diff and the Linux, Windows, macOS and retrieval checks before merging.
    Keep the previous behavior recoverable by reverting that change.
 
 ## Checks
@@ -33,8 +33,15 @@ home, a private display and bus, and a synthetic desktop entry. It checks calcul
 copy, a real launch, reactivation and return from Sources. The separate CI library
 job runs without installing desktop build dependencies.
 
+The desktop jobs also start the compiled debug app with `SILLAGE_CHECK_UI=1`.
+The [in-app check](crates/launcher/tests/render.js) verifies the font, logical
+dimensions, selected row, actions menu and a live calculation. Run it in an
+isolated session with no resident instance. The environment switch only exists
+in debug builds. For a visual review compare application suggestions, a document
+query and the Ctrl+K menu with the captures linked from the README.
+
 For layer shell changes run `cargo clippy --locked --workspace --all-features --all-targets -- -D warnings`
-and `cargo test --locked --workspace --all-features` with GTK 4 layer shell installed.
+and `cargo test --locked --workspace --all-features` with GTK 3 layer shell installed.
 On a supported compositor check that the overlay receives input, releases it to
 the chooser and returns focus on cancel. Verify Escape and reactivation.
 

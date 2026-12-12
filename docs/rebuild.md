@@ -28,14 +28,17 @@ The table summarizes product decisions without reproducing private transcripts.
   word and weighted BM25 provide a baseline. Each title and nonblank line is a
   separate searchable row. This favors precise citations and misses phrases
   spanning lines. Revisit passage segmentation with a judged corpus.
-- **[Launcher](../crates/launcher/src/main.rs)** owns GTK, keyboard actions and
-  GIO desktop entries. GTK 4 was chosen for native file dialogs, desktop launching,
-  clipboard, accessibility and optional layer shell integration on Linux. It
-  introduces native packaging dependencies. Compare startup, idle memory, input
-  latency and assistive technology behavior with the former Slint build before
-  treating this toolkit choice as settled.
+- **[Launcher](../crates/launcher/src/main.rs)** uses Tauri 2 to display one
+  [local interface](../crates/launcher/ui) with shared typography, keyboard
+  navigation, suggestions and actions. OS-specific code discovers and launches
+  applications, opens pickers and manages the clipboard. Rust retains source
+  paths and checks the query serial and file identity for each document action.
+  The UI receives display data and sends row IDs back. The native webviews
+  introduce a startup and memory cost to measure independently of retrieval.
+  The transparent macOS window uses Tauri's private API option. Distribution
+  through the Mac App Store needs a separate compatibility review.
 - **[Sources](../crates/launcher/src/sources.rs)** owns decoding, exclusions, read
-  limits and evidence checks. It compares device, inode and content digest on
+  limits and evidence checks. It compares device or volume, file ID and content digest on
   reopen. The external viewer receives a path after that check. A file can still
   change between validation and the viewer opening it.
 - **[Worker](../crates/launcher/src/worker.rs)** owns the index on one background

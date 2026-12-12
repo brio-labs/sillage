@@ -1,10 +1,12 @@
 # Sillage
 
-A keyboard launcher for Linux and a Rust library for searching inside documents.
+A keyboard launcher for Linux, Windows and macOS with an independent Rust search library.
 The launcher starts with applications and a calculator. Choose files or folders
 to search their contents. Every matching passage carries its original line number.
 
-![Sillage showing six local documents that mention Orion, with excerpts and line numbers](docs/launcher.png)
+![Sillage with application suggestions and commands](docs/home.png)
+
+[File results with citations](docs/launcher.png) · [Contextual actions](docs/actions.png)
 
 This is the first working version of a from-scratch rebuild. It uses a fresh
 repository and leaves existing profiles and indexes alone. See the
@@ -14,38 +16,51 @@ for the previous implementation.
 
 ## Run the launcher
 
-Use stable Rust, a C compiler, pkg-config, GTK 4.10 or later with development
-headers, a desktop session bus and Linux with `openat2`. On Ubuntu 24.04 the
-native build dependencies are `build-essential pkg-config libgtk-4-dev`.
+Use stable Rust and the native build tools for your platform. The interface,
+icons for built-in commands and Inter font are bundled. No JavaScript build
+step or local web server is required.
+
+| Platform | Build requirements | Application discovery |
+| --- | --- | --- |
+| Linux | C compiler, pkg-config, GTK 3, WebKitGTK 4.1 and GTK layer shell development packages, desktop bus and a kernel with `openat2` | Visible desktop entries |
+| Windows | MSVC build tools, Windows SDK and WebView2 | Shortcuts in the user and system Start Menu Programs folders |
+| macOS | Xcode command line tools | Bundles in /Applications, /System/Applications and ~/Applications |
+
+On Ubuntu 24.04 install `build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libgtk-layer-shell-dev libayatana-appindicator3-dev librsvg2-dev patchelf`.
 
 ```sh
 cargo run --locked -p sillage
 ```
 
-Run the same executable again to summon the resident window. You can bind
-the compiled executable to a shortcut in your desktop settings. On Wayland
-compositors supporting layer shell, install the GTK 4 layer shell development
-package and run `cargo run --locked -p sillage --features overlay` to use a
-centered overlay. The standard build uses a normal undecorated window.
+Run the executable again to summon the resident window. You can bind it to a
+shortcut in desktop settings. Supported Wayland compositors use a centered
+overlay by default. To build without GTK layer shell, pass `--no-default-features`.
+The native file picker, installed app icons and text rasterization can vary by OS.
+
+Use Command in place of Ctrl on macOS. Pins and recent launches last for the session.
 
 | Key | Action |
 | --- | --- |
 | ↑ / ↓ | Select a result |
+| Tab / Shift+Tab | Cycle through All, Applications, Files and Commands |
+| Ctrl+K | Open the selected result’s action menu |
+| Ctrl+P | Pin or unpin an application |
+| Ctrl+1 through Ctrl+9 | Activate a result by position |
 | Enter | Open an application, copy a calculation, passage or matched path |
 | Ctrl+, | Add, pause, resume or remove sources |
 | Ctrl+R | Rebuild the index from active sources |
 | Ctrl+O | Open the selected document in the default viewer |
 | Ctrl+Shift+C | Copy the source path, line number and passage for a text hit |
-| Escape | Return from Sources, clear the query, then hide the window |
+| Escape | Close the menu, return from Sources, clear input, reset the filter or hide |
 | Ctrl+Q | Quit and discard the in-memory index |
 
 Try `2 + 3 * (4 - 1)` or add a Markdown file containing “Café des Arts” and
-type `cafe des ar`. Use the folder button or Ctrl+, to manage access.
+type `cafe des ar`. Click the Sillage mark or press Ctrl+, to manage access.
 
 ### What gets indexed
 
 Only the paths selected in **Add files** or **Add folders** are in scope.
-The chooser confirms with **Add and index**. Search covers file names and
+Confirming the native chooser starts indexing. Search covers file names and
 individual lines of UTF-8 text, including Markdown, CSV, JSON and
 [these code and text formats](crates/launcher/src/sources.rs). Folder scans
 skip hidden entries, symbolic links and common build directories. Choose
@@ -72,4 +87,4 @@ directly. The library needs neither GTK nor a running launcher, service, network
 connection or model. The caller decides which documents can be read and when
 a result needs revalidation.
 
-[Development and benchmarks](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+[Development and benchmarks](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [Inter font license](crates/launcher/ui/fonts/OFL.txt)
