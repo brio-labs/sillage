@@ -1,4 +1,4 @@
-// Runs inside the compiled debug app after the first search and font load.
+// Runs inside the compiled debug app after the bundled font loads.
 (async () => {
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
   // WebKit can acknowledge show before the compositor allocates the window.
@@ -8,20 +8,27 @@
   const finish = result => window.__TAURI__.core.invoke('window_action', {action: 'check:' + result})
   const panel = document.querySelector('main').getBoundingClientRect()
   const header = document.querySelector('#bar').getBoundingClientRect()
-  const footer = document.querySelector('footer').getBoundingClientRect()
+  const footer = document.querySelector('footer')
   const input = document.getElementById('query')
   const menu = document.getElementById('menu')
   const assert = (ok, reason) => { if (!ok) throw new Error(reason) }
   try {
     assert(document.fonts.check('500 14px Inter'), 'bundled font unavailable')
-    assert(Math.abs(panel.width - 706) < 2 && Math.abs(panel.height - 466) < 2, 'palette dimensions')
-    assert(header.height === 70 && footer.height === 43, 'header or footer dimensions')
-    assert(document.querySelector('[aria-selected=true]'), 'missing selection')
+    assert(Math.abs(panel.width - 596) < 2 && Math.abs(panel.height - 64) < 2, 'palette dimensions')
+    assert(header.height === 62 && !footer.offsetHeight, 'expected only a search bar')
+    assert(!document.querySelector('.row') && input.getAttribute('aria-expanded') === 'false', 'unexpected initial results')
     const key = (key, ctrlKey = false) => input.dispatchEvent(new KeyboardEvent('keydown', {key, ctrlKey, bubbles: true}))
+    key('ArrowDown')
+    for (let i = 0; i < 180 && (!document.querySelector('.cursor') || innerHeight < 400); i++) await frame()
+    assert(document.querySelector('[aria-selected=true]') && footer.offsetHeight === 38, 'suggestions missing')
+    assert(input.getAttribute('aria-expanded') === 'true' && document.getElementById('preview').hidden, 'preview should be opt-in')
+    const first = input.getAttribute('aria-activedescendant')
+    document.getElementById('row-1').dispatchEvent(new MouseEvent('mousemove',{movementY:1}))
+    assert(input.getAttribute('aria-activedescendant') === first, 'hover moved keyboard selection')
     key('k', true)
     await Promise.all(menu.getAnimations().map(a => a.finished.catch(() => {})))
     const bounds = menu.getBoundingClientRect()
-    assert(!menu.hidden && bounds.width && bounds.left >= panel.left && bounds.bottom <= footer.top, 'actions menu layout')
+    assert(!menu.hidden && bounds.width && bounds.left >= panel.left && bounds.bottom <= footer.getBoundingClientRect().top, 'actions menu layout')
     key('Escape')
     assert(menu.hidden, 'Escape did not close actions')
     key('t', true)

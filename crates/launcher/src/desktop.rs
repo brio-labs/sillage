@@ -1,12 +1,28 @@
 use crate::catalog::App;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{Emitter, Manager, State, WebviewWindow};
 
-pub fn summon(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.emit("summon", ());
-        let _ = window.show();
-        let _ = window.set_focus();
+pub fn configure(window: &WebviewWindow) -> tauri::Result<()> {
+    #[cfg(all(target_os = "linux", feature = "overlay"))]
+    overlay(window)?;
+    place(window, false, 90, true)?;
+    Ok(())
+}
+
+pub fn toggle(window: &WebviewWindow) {
+    if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) {
+        let _ = dismiss(window);
+        return;
     }
+    let _ = window.emit("summon", ());
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+pub fn dismiss(window: &WebviewWindow) -> tauri::Result<()> {
+    window.hide()?;
+    crate::session::forget_results(window);
+    window.state::<crate::standby::Standby>().schedule(window);
+    window.emit("dismissed", ())
 }
 
 #[tauri::command]
@@ -32,7 +48,7 @@ pub fn window_action(window: WebviewWindow, action: &str) -> Result<(), String> 
                 .exit(if result == "check:ok" { 0 } else { 1 });
             Ok(())
         }
-        "hide" => window.hide(),
+        "hide" => dismiss(&window),
         "drag" => window.start_dragging(),
         "quit" => {
             window.app_handle().exit(0);
@@ -51,7 +67,7 @@ pub fn icon(apps: State<'_, Vec<App>>, id: usize) -> Option<String> {
 #[tauri::command]
 pub fn launch(window: WebviewWindow, apps: State<'_, Vec<App>>, id: usize) -> Result<(), String> {
     apps.get(id).ok_or("App unavailable")?.launch()?;
-    window.hide().map_err(|e| e.to_string())
+    dismiss(&window).map_err(|e| e.to_string())
 }
 
 #[cfg(target_os = "linux")]
@@ -83,6 +99,21 @@ pub fn overlay(window: &WebviewWindow) -> tauri::Result<()> {
         native.init_layer_shell();
         native.set_namespace("sillage");
         native.set_layer(Layer::Overlay);
+        native.set_anchor(gtk_layer_shell::Edge::Top, true);
+        let top = window.current_monitor()?.map_or(100, |m| {
+            let height = m.size().height as f64 / m.scale_factor();
+            ((height - 492.0).max(0.0) / 2.0) as i32
+        });
+        native.set_layer_shell_margin(gtk_layer_shell::Edge::Top, top);
+        // Request initial focus when summoned. Once focused, allow normal
+        // keyboard switching on compositors supporting on-demand input.
+        if gtk_layer_shell::protocol_version() >= 4 {
+            native.connect_focus_in_event(|w, _| {
+                w.set_keyboard_mode(KeyboardMode::OnDemand);
+                gtk::glib::Propagation::Proceed
+            });
+            native.connect_unmap(|w| w.set_keyboard_mode(KeyboardMode::Exclusive));
+        }
         native.set_keyboard_mode(KeyboardMode::Exclusive);
     }
     Ok(())
@@ -105,25 +136,38 @@ pub fn chooser_focus(window: &WebviewWindow, choosing: bool) {
     });
 }
 
+// Keep the input in one place as results appear below it. Reposition
+// only at startup or when switching to/from the wider preview.
 #[tauri::command]
 pub async fn layout(window: WebviewWindow, wide: bool, height: u32) -> Result<(), String> {
-    let width = if wide { 1000 } else { 730 };
-    let width = window
-        .current_monitor()
-        .ok()
-        .flatten()
-        .map_or(width, |screen| {
-            let available = (screen.size().width as f64 / screen.scale_factor()) as u32;
-            width.min(available.saturating_sub(12))
-        });
-    let size = tauri::LogicalSize::new(width, height.clamp(286, 526));
-    window.set_size(size).map_err(|e| e.to_string())?;
-    // A layer surface is centered by its compositor.
+    place(&window, wide, height, false).map_err(|e| e.to_string())
+}
+
+pub fn place(window: &WebviewWindow, wide: bool, height: u32, initial: bool) -> tauri::Result<()> {
+    let width = if wide { 960 } else { 620 };
+    let height = height.clamp(90, 492);
+    let Some(screen) = window.current_monitor()? else {
+        return window.set_size(tauri::LogicalSize::new(width, height));
+    };
+    let scale = screen.scale_factor();
+    let area = screen.work_area();
+    let available = area.size.to_logical::<u32>(scale);
+    let size = tauri::LogicalSize::new(width.min(available.width), height.min(available.height));
+    let old = window.inner_size()?.to_logical::<u32>(scale);
+    if size != old {
+        window.set_size(size)?;
+    }
     #[cfg(all(target_os = "linux", feature = "overlay"))]
     if window.state::<Overlay>().0 {
         return Ok(());
     }
-    window.center().map_err(|e| e.to_string())
+    if initial || old.width != size.width {
+        let start = area.position.to_logical::<i32>(scale);
+        let x = start.x + (available.width - size.width) as i32 / 2;
+        let y = start.y + available.height.saturating_sub(492) as i32 / 2;
+        window.set_position(tauri::LogicalPosition::new(x, y))?;
+    }
+    Ok(())
 }
 
 #[cfg(all(target_os = "linux", feature = "overlay"))]

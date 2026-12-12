@@ -32,12 +32,16 @@ export function button(name, icon, click) {
 }
 
 const icons = new Map()
+const iconLimit = 48
 const visible = new IntersectionObserver(records => {
   for (const {target, isIntersecting} of records) {
     if (!isIntersecting) continue
     visible.unobserve(target)
     const id = Number(target.dataset.id)
-    if (!icons.has(id)) icons.set(id, invoke('icon', {id}).catch(() => null))
+    if (!icons.has(id)) {
+      if (icons.size >= iconLimit) icons.delete(icons.keys().next().value)
+      icons.set(id, invoke('icon', {id}).catch(() => null))
+    }
     icons.get(id).then(src => {
       if (!src || !target.isConnected) return
       const img = new Image()

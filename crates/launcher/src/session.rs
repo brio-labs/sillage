@@ -17,6 +17,29 @@ pub struct Session {
     hits: Vec<Match>,
     serial: u64,
     dirty: bool,
+    preferences: Preferences,
+}
+
+#[derive(Default, Clone, Serialize, serde::Deserialize)]
+pub struct Preferences {
+    pins: Vec<usize>,
+    recent: Vec<usize>,
+}
+
+#[tauri::command]
+pub fn preferences(state: State<'_, Mutex<Session>>, value: Option<Preferences>) -> Preferences {
+    let mut session = state.lock().unwrap();
+    if let Some(value) = value {
+        session.preferences = value;
+    }
+    session.preferences.clone()
+}
+
+pub fn forget_results(window: &WebviewWindow) {
+    let state = window.state::<Mutex<Session>>();
+    let mut session = state.lock().unwrap();
+    session.serial += 1;
+    session.hits.clear();
 }
 
 impl Session {
@@ -76,6 +99,7 @@ pub fn start(app: &AppHandle) {
         hits: vec![],
         serial: 0,
         dirty: false,
+        preferences: Preferences::default(),
     }));
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -110,6 +134,7 @@ pub struct Results {
     answer: Option<String>,
     serial: u64,
     searching: bool,
+    has_sources: bool,
 }
 
 #[tauri::command]
@@ -118,12 +143,13 @@ pub fn query(
     apps: State<'_, Vec<catalog::App>>,
     text: String,
     refresh: bool,
+    files: bool,
 ) -> Results {
     let mut session = state.lock().unwrap();
     session.serial += 1;
     session.hits.clear();
     let serial = session.serial;
-    let searching = !session.sources.is_empty();
+    let searching = !session.sources.is_empty() && (refresh || (files && !text.trim().is_empty()));
     if searching {
         session.worker.submit(
             serial,
@@ -131,8 +157,8 @@ pub fn query(
             &session.sources,
             refresh || session.dirty,
         );
+        session.dirty = false;
     }
-    session.dirty = false;
     Results {
         apps: catalog::ranked(&apps, &text)
             .into_iter()
@@ -142,6 +168,7 @@ pub fn query(
         answer: calculator::calculate(&text),
         serial,
         searching,
+        has_sources: !session.sources.is_empty(),
     }
 }
 
@@ -197,7 +224,8 @@ pub fn document(
     match action {
         "open" => {
             open::that_detached(&hit.path).map_err(|_| "Could not open file")?;
-            window.hide().map_err(|e| e.to_string())
+            drop(session);
+            desktop::dismiss(&window).map_err(|e| e.to_string())
         }
         "copy" | "cite" if line.is_some() => {
             let n = line.unwrap();

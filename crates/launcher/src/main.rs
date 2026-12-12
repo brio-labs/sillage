@@ -5,6 +5,7 @@ mod catalog;
 mod desktop;
 mod session;
 mod sources;
+mod standby;
 mod worker;
 
 use tauri::{Manager, WindowEvent};
@@ -16,7 +17,7 @@ fn main() {
     }
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            desktop::summon(app)
+            standby::summon(app)
         }))
         .plugin(tauri_plugin_dialog::init());
     #[cfg(not(target_os = "linux"))]
@@ -25,8 +26,9 @@ fn main() {
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            #[cfg(all(target_os = "linux", feature = "overlay"))]
-            desktop::overlay(&app.get_webview_window("main").unwrap())?;
+            let window = app.get_webview_window("main").unwrap();
+            app.manage(standby::Standby::default());
+            desktop::configure(&window)?;
             app.manage(catalog::installed());
             session::start(app.handle());
             Ok(())
@@ -34,7 +36,9 @@ fn main() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
+                if let Some(main) = window.get_webview_window("main") {
+                    let _ = desktop::dismiss(&main);
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -42,6 +46,7 @@ fn main() {
             desktop::icon,
             desktop::launch,
             session::query,
+            session::preferences,
             session::document,
             session::preview,
             desktop::layout,
@@ -53,9 +58,18 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Sillage could not start")
         .run(|_app, _event| {
+            if let tauri::RunEvent::ExitRequested {
+                code: None,
+                ref api,
+                ..
+            } = _event
+                && _app.state::<standby::Standby>().retired(_app)
+            {
+                api.prevent_exit();
+            }
             #[cfg(target_os = "macos")]
             if matches!(_event, tauri::RunEvent::Reopen { .. }) {
-                desktop::summon(_app);
+                standby::summon(_app);
             }
         });
 }

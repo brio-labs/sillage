@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <script type="module" src="launcher.js"></script>
 </head>
-<body data-theme="Aurora">
+<body data-theme="Aurora" class="compact">
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
   <symbol id="wave" viewBox="0 0 24 24"><path stroke-width="2.6" d="M3 9c7 2 11-7 18-5M3 14c7 2 11-7 18-5M3 19c7 2 11-7 18-5"/></symbol>
   <symbol id="search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="7.5"/><path d="m16 16 5 5"/></symbol>
@@ -39,9 +39,10 @@
 </svg>
 <main>
   <header id="bar">
-    <svg class="glass"><use href="#search"/></svg>
-    <input id="query" placeholder="Search apps, files, and commands…" autocomplete="off" spellcheck="false" maxlength="256" autofocus role="combobox" aria-label="Search Sillage" aria-controls="results" aria-expanded="true">
-    <button id="toggle" hidden aria-label="Toggle preview" aria-pressed="true"><svg><use href="#split"/></svg></button>
+    <button id="mark" aria-label="Manage sources" title="Manage sources"><svg class="glass"><use href="#wave"/></svg></button>
+    <input id="query" placeholder="Search apps, files, and commands…" autocomplete="off" spellcheck="false" maxlength="256" autofocus role="combobox" aria-label="Search Sillage" aria-controls="results" aria-expanded="false">
+    <button id="toggle" hidden aria-label="Toggle preview" aria-pressed="false"><svg><use href="#split"/></svg></button>
+    <button id="browse" title="Show suggestions · ↓" aria-label="Show suggestions" aria-controls="results"><svg><use href="#down"/></svg></button>
     <button id="scope" aria-haspopup="menu" title="Filter results · Tab"><span>All</span><svg><use href="#down"/></svg></button>
   </header>
   <div id="workspace">
@@ -69,7 +70,7 @@
     </div>
   </section>
   <footer>
-    <button id="brand" title="Manage sources"><svg><use href="#wave"/></svg><span id="status" role="status">Sillage</span></button>
+    <button id="brand" title="Manage sources"><svg><use href="#folder"/></svg><span id="status" role="status">Sources</span></button>
     <button id="primary"></button>
     <div class="separator"></div>
     <button id="actions" aria-haspopup="menu">Actions</button>

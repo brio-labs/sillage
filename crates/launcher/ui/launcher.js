@@ -1,4 +1,4 @@
-import {showPreview, step, toggle, invalidate} from './preview.js'
+import {showPreview, step, toggle, collapsePreview} from './preview.js'
 import {selection, reveal} from './motion.js'
 import {groups, scopes} from './palette.js'
 import {$, el, svg, keys, row, clearRows, button} from './elements.js'
@@ -14,9 +14,46 @@ try {
 } catch { /* Session-only when web storage is unavailable. */ }
 const state = {scope: 'All', text: '', result: {apps: []}, hits: [], pins: new Set(), recent: []}
 let items = [], selected = 0, moved = false, settings = false, busy = false
-let version = 0, pending, lastReply, waiting = false, status = 'Sillage', toast
+let version = 0, pending, lastReply, waiting = false, status = 'Sources', toast
 const windowAction = action => invoke('window_action', {action})
 const current = () => items[selected]
+const compact = () => document.body.classList.contains('compact')
+function setCompact(value) {
+  document.body.classList.toggle('compact', value)
+  input.setAttribute('aria-expanded', String(!value && !settings))
+}
+
+// A dismissed palette must not flash the previous query, paths or preview
+// on the next activation. Keep pins, recents and the approved index in memory.
+function rest() {
+  version++
+  waiting = moved = settings = false
+  state.scope = 'All'
+  state.text = input.value = ''
+  state.result = {apps: []}
+  state.hits = []
+  items = []
+  lastReply = pending = null
+  clearTimeout(toast)
+  toast = null
+  updateStatus('Sources')
+  $('roots').replaceChildren()
+  $('settings').hidden = true
+  $('bar').hidden = $('workspace').hidden = false
+  $('scope').firstElementChild.textContent = 'All'
+  input.placeholder = 'Search apps, files, and commands…'
+  closeMenu()
+  menu.replaceChildren()
+  options = []
+  clearRows()
+  collapsePreview()
+  setCompact(true)
+  select(0, false)
+}
+function browse() {
+  focusSearch()
+  return search(false, true)
+}
 function notify(message) {
   clearTimeout(toast)
   $('status').textContent = message
@@ -37,8 +74,9 @@ function select(index, scroll = true) {
   else input.removeAttribute('aria-activedescendant')
   if (scroll) node?.scrollIntoView({block: 'nearest'})
   selection(node)
-  const height = settings || !state.text || waiting || !items.length ? 492 :
-    Math.max(308, Math.min(492, 155 + results.lastElementChild.offsetTop + results.lastElementChild.offsetHeight))
+  const height = compact() ? 90 : settings || !state.text ? 456 :
+    items.length === 0 || current()?.type === 'answer' ? 298 :
+    Math.min(408, 144 + results.lastElementChild.offsetTop + results.lastElementChild.offsetHeight)
   showPreview(settings ? null : current(), state.text, height)
   const label = settings ? 'Back to Search' : current()?.primary
   $('primary').hidden = !label
@@ -54,9 +92,6 @@ function render() {
     for (const item of group.rows) {
       const index = items.push(item) - 1
       const node = row(item, index, state.text)
-      node.onmousemove = e => {
-        if (index !== selected && menu.hidden && (e.movementX || e.movementY)) { moved = true; select(index, false) }
-      }
       node.onclick = () => {select(index, false); run(item)}
       node.oncontextmenu = e => {e.preventDefault(); select(index, false); actions()}
       results.append(node)
@@ -65,7 +100,7 @@ function render() {
   if (!items.length) {
     const empty = el('div', 'empty')
     const calc = state.scope === 'Calculator'
-    const files = state.scope === 'Files' && !state.result.searching
+    const files = state.scope === 'Files' && !state.result.has_sources
     const loading = waiting && ['Files', 'All'].includes(state.scope)
     if (loading) empty.classList.add('loading')
     empty.append(svg(calc ? 'calc' : files ? 'folder' : 'search'), el('strong','',
@@ -92,18 +127,23 @@ function acceptReply(reply) {
   updateStatus(count)
   render()
 }
-function search(refresh = false) {
-  invalidate()
+function search(refresh = false, browseAll = false) {
+  if (!refresh && !browseAll && !settings && !input.value && state.scope === 'All') {
+    rest()
+    return Promise.resolve()
+  }
+  setCompact(false)
+  collapsePreview()
   const id = ++version
   const text = input.value
   closeMenu()
   moved = false
   waiting = false
-  pending = invoke('query', {text, refresh}).then(result => {
+  pending = invoke('query', {text, refresh, files: ['All','Files'].includes(state.scope)}).then(result => {
     if (id !== version) return
     Object.assign(state, {text, result, hits: []})
     waiting = result.searching
-    if (!waiting) updateStatus('Sillage')
+    if (!waiting) updateStatus('Sources')
     else if (refresh) updateStatus('Indexing…')
     if (waiting && lastReply?.serial === result.serial) acceptReply(lastReply)
     else render()
@@ -118,7 +158,7 @@ function setScope(scope, clear = false) {
   focusSearch()
   return search()
 }
-async function run(item, action = 'copy') {
+async function run(item, action = 'copy', keepOpen = false) {
   if (busy || !item) return
   closeMenu()
   busy = true
@@ -126,12 +166,17 @@ async function run(item, action = 'copy') {
     if (item.type === 'app') {
       await invoke('launch', {id: item.id})
       state.recent = [item.id, ...state.recent.filter(id => id !== item.id)].slice(0,4)
+      await remember()
     } else if (item.type === 'document') {
       await invoke('document', {serial:item.serial, id:item.id, line:item.line, action})
-      if (action !== 'open') notify(action === 'cite' ? 'Citation copied' : action === 'path' || !item.line ? 'Path copied' : 'Passage copied')
+      if (action !== 'open') {
+        if (keepOpen) notify(item.line ? 'Passage copied' : 'Path copied')
+        else await windowAction('hide')
+      }
     } else if (item.type === 'answer') {
       await invoke('copy_calculation', {text:item.detail})
-      notify('Result copied')
+      if (keepOpen) notify('Result copied')
+      else await windowAction('hide')
     } else if (item.key === 'sources') await showSettings()
     else if (item.key === 'calculator') await setScope('Calculator', true)
     else if (item.key === 'refresh') await search(true)
@@ -172,6 +217,13 @@ const change = (id,remove) => edit('change_source', {id,remove})
 function showSettings(show = true) {
   closeMenu()
   settings = show
+  if (!show && !input.value && state.scope === 'All') {
+    rest()
+    focusSearch()
+    return
+  }
+  setCompact(false)
+  collapsePreview()
   $('bar').hidden = $('workspace').hidden = show
   $('settings').hidden = !show
   select(selected,false)
@@ -208,17 +260,21 @@ function popup(entries, title, kind = 'actions') {
     const option = button(name, icon, () => {closeMenu(); focusSearch(); handler()})
     option.setAttribute('role', 'menuitem')
     option.append(el('span','',name), ...keys(...shortcut))
-    const index = options.push(option)-1
-    option.onmousemove = e => { if (e.movementX || e.movementY) highlight(index) }
+    options.push(option)
+
     menu.append(option)
   }
   menu.hidden = false
   highlight(0)
   reveal(menu, 'translateY(4px) scale(.98)')
 }
+function remember() {
+  return invoke('preferences', {value: {pins: [...state.pins], recent: state.recent}})
+}
 function pin(item) {
   if (state.pins.has(item.id)) state.pins.delete(item.id)
   else state.pins.add(item.id)
+  remember()
   render()
 }
 function actions() {
@@ -255,8 +311,6 @@ function filters() {
 function escape() {
   if (!menu.hidden) closeMenu()
   else if (settings) showSettings(false)
-  else if (input.value) {input.value = ''; search()}
-  else if (state.scope !== 'All') setScope('All')
   else windowAction('hide')
 }
 function keydown(e) {
@@ -264,7 +318,11 @@ function keydown(e) {
   const key = e.key.toLowerCase(), cmd = e.ctrlKey || e.metaKey
   const delta = key === 'arrowup' ? -1 : key === 'arrowdown' ? 1 : 0
   if (key === 'control' || key === 'meta') {document.body.classList.add('shortcuts'); return}
+  if (key === 'escape' && e.repeat) return
   if (key === 'escape') escape()
+  else if (compact() && cmd && (key === 't' || key === 'k')) {
+    browse().then(() => { if (!compact() && !input.value) (key === 't' ? appearance : actions)() })
+  }
   else if (cmd && key === 't') appearance()
   else if (cmd && key === 'k') actions()
   else if (cmd && key === 'q') windowAction('quit')
@@ -278,8 +336,9 @@ function keydown(e) {
   else if (cmd && key === 'j' && current()?.type === 'document') toggle(current(), state.text)
   else if (e.altKey && delta && !$('preview').hidden) step(current(), state.text, delta)
   else if (key === 'tab') setScope(scopes[(scopes.indexOf(state.scope) + (e.shiftKey ? 3 : 1)) % scopes.length])
+  else if (compact() && (delta || key === 'enter')) browse()
   else if (delta && items.length) {moved = true; select((selected + delta + items.length) % items.length)}
-  else if (key === 'enter' && !e.repeat) pending.then(() => run(current()))
+  else if (key === 'enter' && !e.repeat) pending?.then(() => run(current(), 'copy', e.shiftKey))
   else if (cmd && /^[1-9]$/.test(key)) run(items[Number(key)-1])
   else if (cmd && key === 'p' && current()?.type === 'app') pin(current())
   else if (cmd && key === 'o' && current()?.type === 'document') run(current(), 'open')
@@ -290,6 +349,8 @@ function keydown(e) {
 document.addEventListener('keydown', keydown)
 document.addEventListener('keyup', e => { if (!e.metaKey && !e.ctrlKey) document.body.classList.remove('shortcuts') })
 window.onblur = () => document.body.classList.remove('shortcuts')
+$('browse').onclick = browse
+$('mark').onclick = () => showSettings()
 $('toggle').title = 'Toggle preview · ' + mod + '+J'
 $('toggle').onclick = () => toggle(current(), state.text)
 $('previous').title = 'Previous · Alt+↑'
@@ -314,9 +375,14 @@ $('refresh').onclick = () => search(true)
 $('primary').onclick = () => settings ? showSettings(false) : run(current())
 window.onfocus = focusSearch
 async function start() {
-  await listen('documents', ({payload}) => {lastReply = payload; acceptReply(payload)})
-  await listen('summon', () => { showSettings(false); setScope('All', true); reveal() })
-  await search()
+  await listen('documents', ({payload}) => {
+    if (!compact()) { lastReply = payload; acceptReply(payload) }
+  })
+  const prefs = await invoke('preferences', {value: null})
+  state.pins = new Set(prefs.pins)
+  state.recent = prefs.recent
+  await listen('dismissed', rest)
+  await listen('summon', () => { focusSearch(); reveal() })
   await document.fonts.load('500 14px Inter')
   await document.fonts.ready
   await windowAction('show')

@@ -19,6 +19,7 @@ base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 walkdir = "2"
 async-channel = "2"
+tokio = { version = "1", features = ["time"] }
 blake3 = "1"
 hayro = { version = "0.10", default-features = false, features = ["embed-fonts"] }
 image = { version = "0.25", default-features = false, features = ["jpeg","png"] }

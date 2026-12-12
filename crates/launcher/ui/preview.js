@@ -3,21 +3,27 @@ import {reveal} from './motion.js'
 
 const {invoke} = window.__TAURI__.core
 const pane = $('preview'), reading = $('reading')
-let ticket = 0, timer, enabled = true
-let shape = 'false:492', resizeTimer, resizing = Promise.resolve()
+let ticket = 0, timer, enabled = false
+let shape = 'false:90', resizing = Promise.resolve()
 
-// Coalesce fast changes while typing. Always let the latest size win.
+// Keep the narrow window stable while typing. Skip superseded requests.
 function resize(wide, height) {
-  clearTimeout(resizeTimer)
   const next = wide + ':' + height
   if (next === shape) return
-  resizeTimer = setTimeout(() => {
-    shape = next
-    resizing = resizing.then(() => invoke('layout', {wide, height})).catch(() => { shape = '' })
-  }, 85)
+  shape = next
+  resizing = resizing.then(() => {
+    if (shape === next) return invoke('layout', {wide, height})
+  }).catch(() => { shape = '' })
 }
 
-export function invalidate() {
+export function collapsePreview() {
+  enabled = false
+  $('toggle').setAttribute('aria-pressed', 'false')
+  pane.hidden = true
+  invalidate()
+}
+
+function invalidate() {
   clearTimeout(timer)
   ++ticket
   reading.replaceChildren()
@@ -85,12 +91,12 @@ async function load(item, query, id) {
   }
 }
 
-export function showPreview(item, query, height = 492) {
+export function showPreview(item, query, height = 408) {
   invalidate()
   const file = item?.type === 'document'
   $('toggle').hidden = !file
   pane.hidden = !file || !enabled
-  resize(!pane.hidden, !pane.hidden ? 526 : height)
+  resize(!pane.hidden, !pane.hidden ? 492 : height)
   if (pane.hidden) return
   $('filename').textContent = item.name
   $('location').lastElementChild.textContent = item.path.split(/[\\/]/).slice(-2).join('  /  ')
