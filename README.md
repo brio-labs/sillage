@@ -1,12 +1,12 @@
 # Sillage
 
 A keyboard launcher for Linux, Windows and macOS with an independent Rust search library.
-The launcher starts with applications and a calculator. Choose files or folders
-to search their contents. Every matching passage carries its original line number.
+Sillage opens as a single search field. Type an application name or calculation,
+or press ↓ to see suggestions. Choose files or folders to search their contents.
 
-![Sillage with application suggestions and commands](docs/home.png)
+![Sillage opening as a single search field](docs/compact.png)
 
-[File results with citations](docs/launcher.png) · [Contextual actions](docs/actions.png)
+[Suggestions](docs/home.png) · [File results with citations](docs/launcher.png) · [Contextual actions](docs/actions.png)
 
 This is the first working version of a from-scratch rebuild. It uses a fresh
 repository and leaves existing profiles and indexes alone. See the
@@ -32,7 +32,13 @@ On Ubuntu 24.04 install `build-essential pkg-config libwebkit2gtk-4.1-dev libgtk
 cargo run --locked -p sillage
 ```
 
-Run the executable again to summon the resident window. You can bind it to a
+Run the executable again to summon the launcher or hide it if already focused.
+Hiding clears the query, visible results and preview. After one minute hidden,
+Sillage releases the window and webview. Reopening then takes longer because
+it recreates the interface. Sources, the index, pins and recent launches stay
+in memory until you quit with Ctrl+Q.
+
+You can bind the executable to a
 shortcut in desktop settings. On Linux, build with
 `cargo build --release --locked -p sillage` and bind
 [`scripts/summon-linux.sh`](scripts/summon-linux.sh) for faster reactivation.
@@ -40,8 +46,8 @@ It calls the resident window over the session bus using `gdbus`, then falls
 back to the release executable if needed. The script accepts an optional
 absolute executable path for other installations.
 
-Supported Wayland compositors use a centered
-overlay by default. To build without GTK layer shell, pass `--no-default-features`.
+Supported Wayland compositors use a top-anchored overlay. On layer-shell v4
+and later, it switches to on-demand keyboard mode after receiving focus. To build without GTK layer shell, pass `--no-default-features`.
 The native file picker, installed app icons and text rasterization can vary by OS.
 
 Use Command in place of Ctrl and Option in place of Alt on macOS. Pins and recent
@@ -52,20 +58,21 @@ Animations respect the system reduced-motion preference.
 
 | Key | Action |
 | --- | --- |
-| ↑ / ↓ | Select a result |
+| ↑ / ↓ | Show suggestions or change the keyboard selection |
 | Tab / Shift+Tab | Cycle through All, Applications, Files and Commands |
 | Ctrl+K | Open the selected result’s action menu |
 | Ctrl+T | Choose a theme |
-| Ctrl+J | Toggle the document preview for this session |
+| Ctrl+J | Show or hide the preview for this query |
 | Alt+↑ / Alt+↓ | Move between matching lines or PDF pages in the preview |
 | Ctrl+P | Pin or unpin an application |
 | Ctrl+1 through Ctrl+9 | Activate a result by position |
-| Enter | Open an application, copy a calculation, passage or matched path |
+| Enter | Open an application or copy a result, then hide |
+| Shift+Enter | Copy a calculation, passage or path and keep searching |
 | Ctrl+, | Add, pause, resume or remove sources |
 | Ctrl+R | Rebuild the index from active sources |
 | Ctrl+O | Open the selected document in the default viewer |
 | Ctrl+Shift+C | Copy the source path, line number and passage for a text hit |
-| Escape | Close the menu, return from Sources, clear input, reset the filter or hide |
+| Escape | Close a menu, return from Sources or hide the search immediately |
 | Ctrl+Q | Quit and discard the in-memory index |
 
 Try `2 + 3 * (4 - 1)` or add a Markdown file containing “Café des Arts” and
@@ -73,7 +80,9 @@ type `cafe des ar`. Click the Sillage mark or press Ctrl+, to manage access.
 
 ### Reading results
 
-The panel expands when a document is selected. Text previews show up to 16 lines
+Press Ctrl+J or click the split-view button for a document. The preview
+follows the selection until the query changes. Moving the pointer over a
+result leaves the keyboard selection alone. Text previews show up to 16 lines
 of context, with up to 1,024 characters per line. Markdown headings, bold text
 and inline code have lightweight formatting. Code keeps its indentation.
 Alt+↓ cycles through the first 128 matching lines plus the top-ranked line

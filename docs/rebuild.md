@@ -14,7 +14,7 @@ The table summarizes product decisions without reproducing private transcripts.
 | Evidence from development | Decision for this repository | How to tell if it works |
 | --- | --- | --- |
 | The September launcher pivot retained a broad agent runtime. Basic actions had to stay fast even when retrieval failed. | Keep app discovery, calculation and launch independent of document work. | Disable every source, then launch an app, summon again and copy a result. Repeat while indexing. |
-| October feedback called out dense text, tiling and accidental dismissal when the pointer was elsewhere. | Start with one input, one selection, contextual actions and a separate Sources view. Offer a Wayland overlay. Focus loss alone never dismisses. | Run keyboard-only checks with the pointer outside the launcher and while opening a chooser. |
+| October feedback called out dense text, tiling and accidental dismissal when the pointer was elsewhere. | Start with one input, one selection, contextual actions and a separate Sources view. Start with a compact field and offer a Wayland overlay. Focus loss alone never dismisses. | Run keyboard-only checks with the pointer outside the launcher and while opening a chooser. |
 | Single-file Markdown preparation and folder approval diverged. | Use one source list for both. Make indexing an explicit choice and keep it session-only initially. | Select one file, search for a sibling-only term, pause, resume and remove. Confirm that a late response cannot restore results. |
 | The library must work for callers with different access policies. | The engine accepts caller IDs and text. It never picks a home folder or owns a desktop session. | Build and run the standalone example on a machine without GTK. |
 | The quality-first study prioritized the intended file and inspectable evidence over chunk counts. | Return one hit per file with its strongest matching title or line. Establish a lexical baseline before adding learned ranking. | Measure first-result accuracy, citation correctness and no-answer cases in English and French. |
@@ -41,6 +41,11 @@ The table summarizes product decisions without reproducing private transcripts.
   limits and evidence checks. It compares device or volume, file ID and content digest on
   reopen. The external viewer receives a path after that check. A file can still
   change between validation and the viewer opening it.
+- **[Standby](../crates/launcher/src/standby.rs)** schedules a single timer
+  after dismissal. A quick return cancels it. After 60 seconds hidden it
+  destroys the native window and keeps the Rust session available for the
+  next activation. A request during teardown is deferred until the old window
+  has gone. Explicit quit exits the process.
 - **[Preview](../crates/launcher/src/sources/preview.rs)** reads verified bytes
   for a current result, produces a short text excerpt or rasterizes a media
   file on a background thread. One render runs at a time. A serial check
