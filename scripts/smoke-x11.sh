@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Exercise the compiled program with a private display, session bus and desktop entry.
+set -euo pipefail
+binary=$(realpath "${1:-target/debug/sillage}")
+test -x "$binary"
+sandbox=$(mktemp -d)
+trap 'rm -rf -- "$sandbox"' EXIT
+export HOME=$sandbox XDG_CONFIG_HOME=$sandbox/config XDG_DATA_HOME=$sandbox/data
+export XDG_CACHE_HOME=$sandbox/cache XDG_RUNTIME_DIR=$sandbox/run
+export GTK_A11Y=none GSK_RENDERER=cairo GDK_BACKEND=x11 XDG_CURRENT_DESKTOP=GNOME
+unset WAYLAND_DISPLAY
+mkdir -p -m 700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME/applications"
+cat > "$XDG_DATA_HOME/applications/sillage-fixture.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=SillageSmokeFixture
+Exec=/usr/bin/touch $sandbox/launched
+DESKTOP
+timeout 30 xvfb-run -a dbus-run-session -- bash -eu -s "$binary" <<'SESSION'
+"$1" &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+focus() {
+    window=$(timeout 10 xdotool search --sync --onlyvisible --name '^Sillage$' | head -1)
+    test -n "$window"
+    xdotool windowfocus --sync "$window"
+}
+focus
+xdotool type '2+3*4'
+xdotool key Return
+test "$(timeout 3 xclip -o -selection clipboard)" = 14
+xdotool key Escape
+xdotool type 'SillageSmokeFixture'
+xdotool key Return
+for _ in {1..100}; do
+    if test -f "$HOME/launched"; then break; fi
+    sleep .03
+done
+test -f "$HOME/launched"
+"$1"
+focus
+xdotool key ctrl+comma Escape
+xdotool type '6*7'
+xdotool key Return
+test "$(timeout 3 xclip -o -selection clipboard)" = 42
+xdotool key ctrl+q
+wait "$pid"
+SESSION
