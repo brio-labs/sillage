@@ -1,4 +1,4 @@
-//! Reproducible, synthetic smoke measurement. See docs/development.md.
+//! Reproducible, synthetic smoke measurement. See CONTRIBUTING.md.
 use sillage_retrieval::Index;
 use std::time::Instant;
 
