@@ -1,10 +1,12 @@
 //! The launcher owns filesystem access. Only decoded text crosses into retrieval.
-use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
+mod access;
+mod preview;
+pub use preview::Preview;
 use sillage_retrieval::{Evidence, Index};
 use std::collections::HashSet;
-use std::fs::File;
+
 use std::io::{self, Read};
-use std::os::unix::fs::MetadataExt;
+
 use std::path::{Path, PathBuf};
 use walkdir::{DirEntry, WalkDir};
 
@@ -24,6 +26,7 @@ pub struct Match {
     pub path: PathBuf,
     pub evidence: Evidence,
     revision: Revision,
+    pub lines: Vec<i64>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,42 +36,55 @@ struct Revision {
     digest: blake3::Hash,
 }
 
-fn read(path: &Path) -> io::Result<(String, Revision)> {
-    let fd = openat2(
-        CWD,
-        path,
-        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
-        Mode::empty(),
-        ResolveFlags::NO_SYMLINKS,
-    )?;
-    let file = File::from(fd);
+fn media(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "pdf" | "png" | "jpg" | "jpeg"
+            )
+        })
+}
+
+fn read(path: &Path) -> io::Result<(Vec<u8>, Revision)> {
+    let (file, device, inode) = access::open(path)?;
+    let limit = if media(path) { 8 << 20 } else { MAX_FILE };
     let meta = file.metadata()?;
-    if !meta.is_file() || meta.len() > MAX_FILE {
+    if !meta.is_file() || meta.len() > limit {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let mut text = String::new();
-    file.take(MAX_FILE + 1).read_to_string(&mut text)?;
-    if text.len() as u64 > MAX_FILE || text.contains('\0') {
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let revision = Revision {
-        device: meta.dev(),
-        inode: meta.ino(),
-        digest: blake3::hash(text.as_bytes()),
+        device,
+        inode,
+        digest: blake3::hash(&bytes),
     };
-    Ok((text, revision))
+    Ok((bytes, revision))
 }
 
 impl Match {
-    pub fn current(&self) -> bool {
-        read(&self.path).is_ok_and(|(_, rev)| rev == self.revision)
+    pub fn verified(&self) -> Option<Vec<u8>> {
+        let (bytes, revision) = read(&self.path).ok()?;
+        (revision == self.revision).then_some(bytes)
     }
 
-    pub fn copy_text(&self) -> String {
-        match &self.evidence {
-            Evidence::Title => self.path.display().to_string(),
-            Evidence::Passage { text, .. } => text.clone(),
+    pub fn current(&self) -> bool {
+        self.verified().is_some()
+    }
+
+    pub fn passage<'a>(&self, bytes: &'a [u8], line: i64) -> Option<&'a str> {
+        if !self.lines.contains(&line) {
+            return None;
         }
+        std::str::from_utf8(bytes)
+            .ok()?
+            .lines()
+            .nth(line as usize - 1)
     }
 }
 
@@ -112,7 +128,7 @@ fn supported(path: &Path) -> bool {
     )
 }
 
-#[derive(Default, Debug, Clone, Copy)]
+#[derive(Default, Debug, Clone, Copy, serde::Serialize)]
 pub struct Report {
     pub files: usize,
     pub skipped: usize,
@@ -149,7 +165,9 @@ impl Collection {
                     report.skipped += 1;
                     continue;
                 };
-                if !entry.file_type().is_file() || !supported(entry.path()) {
+                // Media is opt-in per file. Folder scans only inspect supported text.
+                let binary = entry.depth() == 0 && media(entry.path());
+                if !entry.file_type().is_file() || !(binary || supported(entry.path())) {
                     if entry.depth() == 0 && !entry.file_type().is_dir() {
                         report.skipped += 1;
                     }
@@ -159,7 +177,17 @@ impl Collection {
                 if !seen.insert(path.clone()) {
                     continue;
                 }
-                let Ok((text, revision)) = read(&path) else {
+                let Ok((data, revision)) = read(&path) else {
+                    report.skipped += 1;
+                    continue;
+                };
+                let text = if binary {
+                    ""
+                } else if let Ok(text) = std::str::from_utf8(&data)
+                    && !data.contains(&0)
+                {
+                    text
+                } else {
                     report.skipped += 1;
                     continue;
                 };
@@ -170,7 +198,7 @@ impl Collection {
                     break 'roots;
                 }
                 let title = path.file_name().unwrap_or_default().to_string_lossy();
-                index.put(records.len() as i64, &title, &text)?;
+                index.put(records.len() as i64, &title, text)?;
                 records.push((path, revision));
             }
         }
@@ -186,7 +214,15 @@ impl Collection {
         let mut matches = Vec::new();
         for hit in self.index.search(query, 12)? {
             let (path, revision) = &self.records[hit.id as usize];
+            let mut lines = vec![];
+            if let Evidence::Passage { line, .. } = &hit.evidence {
+                lines = self.index.matching_lines(hit.id, query, 128)?;
+                if !lines.contains(line) {
+                    lines.push(*line);
+                }
+            }
             let item = Match {
+                lines,
                 path: path.clone(),
                 revision: *revision,
                 evidence: hit.evidence,
@@ -205,7 +241,7 @@ impl Collection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::symlink};
+    use std::fs;
 
     fn source(path: &Path) -> Source {
         Source {
@@ -216,16 +252,17 @@ mod tests {
 
     #[test]
     fn only_selected_sources_and_current_evidence() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("notes.md");
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        let file = dir.join("notes.md");
         fs::write(&file, "apple\npear").unwrap();
-        fs::write(dir.path().join("other.txt"), "sibling").unwrap();
+        fs::write(dir.join("other.txt"), "sibling").unwrap();
         let catalog = Collection::scan(&[source(&file)], || false)
             .unwrap()
             .unwrap();
         assert!(catalog.search("sibling").unwrap().is_empty());
         let hit = catalog.search("pear").unwrap().pop().unwrap();
-        assert_eq!(hit.copy_text(), "pear");
+        assert_eq!(hit.passage(&hit.verified().unwrap(), 2), Some("pear"));
         fs::write(&file, "new\npear").unwrap();
         assert!(!hit.current());
         assert!(catalog.search("pear").unwrap().is_empty());
@@ -233,30 +270,87 @@ mod tests {
         assert!(!hit.current());
     }
 
+    #[cfg(unix)]
     #[test]
     fn overlapping_sources_are_deduplicated_and_symlinks_are_excluded() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("visible.txt");
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        let file = dir.join("visible.txt");
         fs::write(&file, "apple").unwrap();
-        fs::write(dir.path().join(".private.md"), "secret").unwrap();
-        symlink(&file, dir.path().join("link.txt")).unwrap();
-        fs::write(dir.path().join("binary.txt"), b"a\0b").unwrap();
-        let catalog = Collection::scan(&[source(dir.path()), source(&file)], || false)
+        fs::write(dir.join(".private.md"), "secret").unwrap();
+        use std::os::unix::fs::symlink;
+        symlink(&file, dir.join("link.txt")).unwrap();
+        fs::write(dir.join("binary.txt"), b"a\0b").unwrap();
+        let catalog = Collection::scan(&[source(&dir), source(&file)], || false)
             .unwrap()
             .unwrap();
         assert_eq!(catalog.report.files, 1);
         assert!(catalog.search("secret").unwrap().is_empty());
         let hit = catalog.search("apple").unwrap().pop().unwrap();
-        fs::rename(&file, dir.path().join("moved.txt")).unwrap();
-        symlink(dir.path().join("moved.txt"), &file).unwrap();
+        fs::rename(&file, dir.join("moved.txt")).unwrap();
+        symlink(dir.join("moved.txt"), &file).unwrap();
         assert!(!hit.current());
     }
 
     #[test]
+    fn previews_and_citations_follow_only_current_matching_lines() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().canonicalize().unwrap().join("notes.md");
+        fs::write(&file, "# Notes\r\nCafé bleu\r\n\r\nCafé vert").unwrap();
+        let catalog = Collection::scan(&[source(&file)], || false)
+            .unwrap()
+            .unwrap();
+        let hit = catalog.search("cafe").unwrap().pop().unwrap();
+        assert_eq!(hit.lines, [2, 4]);
+        let Preview::Text { start, lines } = hit.preview(Some(4), 0).unwrap() else {
+            panic!()
+        };
+        assert_eq!(start, 1);
+        assert_eq!(lines, ["# Notes", "Café bleu", "", "Café vert"]);
+        let bytes = hit.verified().unwrap();
+        assert_eq!(hit.passage(&bytes, 4), Some("Café vert"));
+        assert_eq!(hit.passage(&bytes, 1), None);
+        assert!(hit.preview(Some(3), 0).is_err());
+        fs::write(&file, "Café jaune").unwrap();
+        assert!(hit.preview(Some(2), 0).is_err());
+    }
+
+    #[test]
+    fn only_explicit_media_can_be_previewed_and_invalid_data_is_rejected() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        let image = dir.join("atlas.png");
+        let bad = dir.join("empty.pdf");
+        fs::write(&image, include_bytes!("../icons/icon.png")).unwrap();
+        fs::write(&bad, b"broken").unwrap();
+        let folder = Collection::scan(&[source(&dir)], || false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(folder.report.files, 0);
+        let catalog = Collection::scan(&[source(&image), source(&bad)], || false)
+            .unwrap()
+            .unwrap();
+        let hit = catalog.search("atlas").unwrap().pop().unwrap();
+        let Preview::Image { src, pages } = hit.preview(None, 0).unwrap() else {
+            panic!()
+        };
+        assert!(src.starts_with("data:image/png;base64,"));
+        assert_eq!(pages, 1);
+        assert!(
+            catalog.search("empty").unwrap()[0]
+                .preview(None, 0)
+                .is_err()
+        );
+        fs::remove_file(image).unwrap();
+        assert!(hit.preview(None, 0).is_err());
+    }
+
+    #[test]
     fn pause_and_cancel_prevent_publication() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("notes.md"), "answer").unwrap();
-        let mut root = source(dir.path());
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        fs::write(dir.join("notes.md"), "answer").unwrap();
+        let mut root = source(&dir);
         assert!(
             Collection::scan(&[root.clone()], || true)
                 .unwrap()

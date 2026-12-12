@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn refresh_survives_coalescing_and_revocation_drops_the_collection() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("notes.md");
+        let path = dir.path().canonicalize().unwrap().join("notes.md");
         fs::write(&path, "alpha\nbeta").unwrap();
         let sources = [Source {
             path,
@@ -119,7 +119,10 @@ mod tests {
         worker.submit(2, "beta".into(), &sources, false);
         let (report, hits) = latest(&results, 2);
         assert_eq!(report.files, 1);
-        assert_eq!(hits[0].copy_text(), "beta");
+        assert_eq!(
+            hits[0].passage(&hits[0].verified().unwrap(), 2),
+            Some("beta")
+        );
 
         worker.submit(3, "alpha".into(), &sources, false);
         worker.submit(4, "alpha".into(), &[], true);

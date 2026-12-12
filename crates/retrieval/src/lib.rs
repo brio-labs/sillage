@@ -78,16 +78,10 @@ impl Index {
     /// Search literal words, ignoring case and Latin accents. The last word
     /// matches prefixes. Punctuation never enables FTS operators.
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Hit>, Error> {
-        let mut terms = query
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|s| !s.is_empty())
-            .map(|word| format!("\"{word}\""))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let terms = Self::terms(query);
         if terms.is_empty() || limit == 0 {
             return Ok(vec![]);
         }
-        terms.push('*');
         let mut stmt = self.db.prepare_cached(
             "SELECT rowid FROM words
              WHERE words MATCH ?1 AND rank MATCH 'bm25(5.0,1.0)'
@@ -120,5 +114,36 @@ impl Index {
             }
         }
         Ok(hits)
+    }
+
+    fn terms(query: &str) -> String {
+        let mut terms = query
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|s| !s.is_empty())
+            .map(|word| format!("\"{word}\""))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !terms.is_empty() {
+            terms.push('*');
+        }
+        terms
+    }
+
+    /// Original line numbers in document order, using the same tokenizer as search.
+    pub fn matching_lines(&self, id: i64, query: &str, limit: u32) -> Result<Vec<i64>, Error> {
+        let terms = Self::terms(query);
+        if terms.is_empty() || limit == 0 {
+            return Ok(vec![]);
+        }
+        // put() inserts a document's rows contiguously in one transaction.
+        let mut stmt = self.db.prepare_cached(
+            "SELECT p.line FROM words w JOIN passages p ON p.rowid = w.rowid
+             WHERE words MATCH ?1 AND w.rowid BETWEEN
+               (SELECT MIN(rowid) FROM passages WHERE doc=?2) AND
+               (SELECT MAX(rowid) FROM passages WHERE doc=?2)
+             AND p.doc = ?2 AND p.line > 0 ORDER BY w.rowid LIMIT ?3",
+        )?;
+        stmt.query_map(params![terms, id, limit], |row| row.get(0))?
+            .collect()
     }
 }
