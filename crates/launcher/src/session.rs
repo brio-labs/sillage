@@ -2,7 +2,7 @@
 //! the current result set, using its serial and a row number.
 use crate::{
     calculator, catalog, desktop,
-    sources::{Match, Report, Source},
+    sources::{Match, Preview, Report, Source},
     worker::Worker,
 };
 use serde::Serialize;
@@ -42,6 +42,7 @@ struct Document {
     path: String,
     line: Option<i64>,
     excerpt: String,
+    lines: Vec<i64>,
 }
 
 impl From<&Match> for Document {
@@ -62,6 +63,7 @@ impl From<&Match> for Document {
             path: hit.path.display().to_string(),
             line,
             excerpt,
+            lines: hit.lines.clone(),
         }
     }
 }
@@ -144,33 +146,69 @@ pub fn query(
 }
 
 #[tauri::command]
+pub async fn preview(
+    app: AppHandle,
+    serial: u64,
+    id: usize,
+    line: Option<i64>,
+    page: usize,
+) -> Result<Preview, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // Serialize expensive rasterization away from the session lock and UI.
+        static RENDER: Mutex<()> = Mutex::new(());
+        let _slot = RENDER.lock().unwrap_or_else(|e| e.into_inner());
+        let state = app.state::<Mutex<Session>>();
+        let hit = {
+            let session = state.lock().unwrap();
+            session
+                .hits
+                .get(id)
+                .filter(|_| session.serial == serial)
+                .cloned()
+                .ok_or("Selection changed")?
+        };
+        let result = hit.preview(line, page)?;
+        if state.lock().unwrap().serial != serial {
+            return Err("Selection changed".to_owned());
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|_| "Preview unavailable")?
+}
+
+#[tauri::command]
 pub fn document(
     window: WebviewWindow,
     state: State<'_, Mutex<Session>>,
     serial: u64,
     id: usize,
     action: &str,
+    line: Option<i64>,
 ) -> Result<(), String> {
     let session = state.lock().unwrap();
     let hit = session
         .hits
         .get(id)
-        .filter(|hit| serial == session.serial && hit.current())
+        .filter(|_| serial == session.serial)
         .ok_or("Source changed. Refreshing…")?;
+    let bytes = hit.verified().ok_or("Source changed. Refreshing…")?;
     let path = hit.path.display();
     match action {
         "open" => {
             open::that_detached(&hit.path).map_err(|_| "Could not open file")?;
             window.hide().map_err(|e| e.to_string())
         }
-        "copy" => desktop::copy(&window, &hit.copy_text()),
-        "path" => desktop::copy(&window, &path.to_string()),
-        "cite" => match &hit.evidence {
-            Evidence::Passage { line, text } => {
-                desktop::copy(&window, &format!("{path}:{line}\n{text}"))
+        "copy" | "cite" if line.is_some() => {
+            let n = line.unwrap();
+            let text = hit.passage(&bytes, n).ok_or("Invalid match")?;
+            if action == "cite" {
+                desktop::copy(&window, &format!("{path}:{n}\n{text}"))
+            } else {
+                desktop::copy(&window, text)
             }
-            _ => desktop::copy(&window, &path.to_string()),
-        },
+        }
+        "copy" | "path" => desktop::copy(&window, &path.to_string()),
         _ => Err("Unknown action".into()),
     }
 }

@@ -51,15 +51,19 @@ export function clearRows() {
   visible.disconnect()
   $('results').replaceChildren()
 }
-function excerpt(text, query) {
-  const node = el('small')
-  // Only literal words are highlighted. Document text is never interpreted as HTML.
-  const terms = query.match(/[\p{L}\p{N}]+/gu)
+const fold = word => word.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
+
+// Preserve the original spelling, including accents. Never parse document HTML.
+export function highlight(node, text, query, compact = false) {
+  node.replaceChildren()
+  const terms = fold(query).match(/[\p{L}\p{N}]+/gu)
   if (!terms) { node.textContent = text; return node }
-  const pattern = new RegExp(terms.join('|'), 'giu')
+  const last = terms.pop()
   let from = 0
-  for (const match of text.matchAll(pattern)) {
-    if (!from && match.index > 50) { node.append('…'); from = match.index - 28 }
+  for (const match of text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
+    const word = fold(match[0])
+    if (!terms.includes(word) && !word.startsWith(last)) continue
+    if (compact && !from && match.index > 50) { node.append('…'); from = match.index - 28 }
     node.append(text.slice(from, match.index), el('mark','',match[0]))
     from = match.index + match[0].length
   }
@@ -82,9 +86,11 @@ export function row(item, index, query) {
   }
   const info = el('div', 'info')
   info.append(el('div', '', item.name))
-  if (item.detail) info.append(item.type === 'document' ? excerpt(item.detail, query) : el('small', '', item.detail))
+  if (item.detail) info.append(item.type === 'document' ? highlight(el('small'), item.detail, query, true) : el('small', '', item.detail))
   node.append(info)
   if (item.pinned) node.append(svg('pin'))
+  if (index < 9) node.append(el('kbd','ordinal', String(index + 1)))
+  if (!item.meta && item.type !== 'answer') node.append(svg('forward'))
   if (item.meta) node.append(el('span', 'meta', item.meta))
   return node
 }

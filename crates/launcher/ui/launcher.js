@@ -1,3 +1,5 @@
+import {showPreview, step, toggle, invalidate} from './preview.js'
+import {selection, reveal} from './motion.js'
 import {groups, scopes} from './palette.js'
 import {$, el, svg, keys, row, clearRows, button} from './elements.js'
 
@@ -5,6 +7,11 @@ const {invoke} = window.__TAURI__.core
 const {listen} = window.__TAURI__.event
 const input = $('query'), results = $('results'), menu = $('menu')
 const mod = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
+const themes = ['Aurora', 'Obsidian', 'Graphite']
+try {
+  const preferred = localStorage.getItem('appearance')
+  if (themes.includes(preferred)) document.body.dataset.theme = preferred
+} catch { /* Session-only when web storage is unavailable. */ }
 const state = {scope: 'All', text: '', result: {apps: []}, hits: [], pins: new Set(), recent: []}
 let items = [], selected = 0, moved = false, settings = false, busy = false
 let version = 0, pending, lastReply, waiting = false, status = 'Sillage', toast
@@ -13,6 +20,7 @@ const current = () => items[selected]
 function notify(message) {
   clearTimeout(toast)
   $('status').textContent = message
+  reveal($('brand'), 'translateY(4px)')
   toast = setTimeout(() => { $('status').textContent = status; toast = null }, 2000)
 }
 function updateStatus(message) {
@@ -28,6 +36,10 @@ function select(index, scroll = true) {
   if (node) input.setAttribute('aria-activedescendant', node.id)
   else input.removeAttribute('aria-activedescendant')
   if (scroll) node?.scrollIntoView({block: 'nearest'})
+  selection(node)
+  const height = settings || !state.text || waiting || !items.length ? 492 :
+    Math.max(308, Math.min(492, 155 + results.lastElementChild.offsetTop + results.lastElementChild.offsetHeight))
+  showPreview(settings ? null : current(), state.text, height)
   const label = settings ? 'Back to Search' : current()?.primary
   $('primary').hidden = !label
   $('primary').replaceChildren(label || '', ...keys(settings ? 'Esc' : 'Enter'))
@@ -43,7 +55,7 @@ function render() {
       const index = items.push(item) - 1
       const node = row(item, index, state.text)
       node.onmousemove = e => {
-        if (menu.hidden && (e.movementX || e.movementY)) { moved = true; select(index, false) }
+        if (index !== selected && menu.hidden && (e.movementX || e.movementY)) { moved = true; select(index, false) }
       }
       node.onclick = () => {select(index, false); run(item)}
       node.oncontextmenu = e => {e.preventDefault(); select(index, false); actions()}
@@ -55,6 +67,7 @@ function render() {
     const calc = state.scope === 'Calculator'
     const files = state.scope === 'Files' && !state.result.searching
     const loading = waiting && ['Files', 'All'].includes(state.scope)
+    if (loading) empty.classList.add('loading')
     empty.append(svg(calc ? 'calc' : files ? 'folder' : 'search'), el('strong','',
       calc ? 'Enter a calculation' : files ? 'No sources yet' : loading ? 'Searching files…' :
       state.scope === 'Files' && !state.text ? 'Type to search your files' : 'No results'))
@@ -80,6 +93,7 @@ function acceptReply(reply) {
   render()
 }
 function search(refresh = false) {
+  invalidate()
   const id = ++version
   const text = input.value
   closeMenu()
@@ -113,11 +127,11 @@ async function run(item, action = 'copy') {
       await invoke('launch', {id: item.id})
       state.recent = [item.id, ...state.recent.filter(id => id !== item.id)].slice(0,4)
     } else if (item.type === 'document') {
-      await invoke('document', {serial:item.serial, id:item.id, action})
-      if (action !== 'open') notify('Copied')
+      await invoke('document', {serial:item.serial, id:item.id, line:item.line, action})
+      if (action !== 'open') notify(action === 'cite' ? 'Citation copied' : action === 'path' || !item.line ? 'Path copied' : 'Passage copied')
     } else if (item.type === 'answer') {
       await invoke('copy_calculation', {text:item.detail})
-      notify('Copied')
+      notify('Result copied')
     } else if (item.key === 'sources') await showSettings()
     else if (item.key === 'calculator') await setScope('Calculator', true)
     else if (item.key === 'refresh') await search(true)
@@ -158,9 +172,10 @@ const change = (id,remove) => edit('change_source', {id,remove})
 function showSettings(show = true) {
   closeMenu()
   settings = show
-  $('bar').hidden = results.hidden = show
+  $('bar').hidden = $('workspace').hidden = show
   $('settings').hidden = !show
   select(selected,false)
+  reveal(show ? $('settings') : $('workspace'), 'translateY(5px)')
   if (show) { $('files').focus(); return sources() }
   focusSearch()
 }
@@ -177,9 +192,11 @@ function highlight(index) {
   options[cursor].classList.add('active')
   options[cursor].scrollIntoView({block:'nearest'})
 }
-function popup(entries, title, filter = false) {
-  if (!menu.hidden && menu.classList.contains('filter') === filter) return closeMenu()
+function popup(entries, title, kind = 'actions') {
+  const filter = kind === 'filter'
+  if (!menu.hidden && menu.dataset.kind === kind) return closeMenu()
   closeMenu()
+  menu.dataset.kind = kind
   menu.replaceChildren()
   menu.classList.toggle('filter', filter)
   $(filter ? 'scope' : 'actions').setAttribute('aria-expanded', 'true')
@@ -197,6 +214,7 @@ function popup(entries, title, filter = false) {
   }
   menu.hidden = false
   highlight(0)
+  reveal(menu, 'translateY(4px) scale(.98)')
 }
 function pin(item) {
   if (state.pins.has(item.id)) state.pins.delete(item.id)
@@ -209,18 +227,30 @@ function actions() {
   if (item) entries.push(['bolt',item.primary,['Enter'],() => run(item)])
   if (item?.type === 'app') entries.push(['pin',state.pins.has(item.id) ? 'Unpin Application' : 'Pin Application',[mod,'P'],() => pin(item)])
   if (item?.type === 'document') {
+    entries.push(['split',$('preview').hidden ? 'Show Preview' : 'Hide Preview',[mod,'J'],() => toggle(item, state.text)])
     entries.push(['open','Open File',[mod,'O'],() => run(item,'open')])
     if (item.line) entries.push(['copy','Copy Citation',[mod,'Shift','C'],() => run(item,'cite')],['file','Copy Path',[],() => run(item,'path')])
   }
+
   if (item) entries.push(null)
+  entries.push(['sun','Appearance',[mod,'T'],appearance])
   entries.push(settings ? ['back','Back to Search',['Esc'],() => showSettings(false)] :
     ['folder','Manage Sources',[mod,','],() => showSettings()],
     ['refresh','Refresh Sources',[mod,'R'],() => search(true)],null,
     ['quit','Quit Sillage',[mod,'Q'],() => windowAction('quit')])
   popup(entries, item?.name || 'Sillage')
 }
+function appearance() {
+  const active = document.body.dataset.theme
+  popup(themes.map(name => [name === active ? 'check' : 'sun', name, [], () => {
+    document.body.dataset.theme = name
+    try { localStorage.setItem('appearance', name) } catch { /* Session only. */ }
+    selection($('row-' + selected))
+    notify(name)
+  }]), 'Appearance', 'themes')
+}
 function filters() {
-  popup(scopes.map((s,i) => [s === state.scope ? 'check' : ['search','grid','file','bolt'][i], s, [], () => setScope(s)]), '', true)
+  popup(scopes.map((s,i) => [s === state.scope ? 'check' : ['search','grid','file','bolt'][i], s, [], () => setScope(s)]), '', 'filter')
 }
 function escape() {
   if (!menu.hidden) closeMenu()
@@ -233,7 +263,9 @@ function keydown(e) {
   if (e.isComposing) return
   const key = e.key.toLowerCase(), cmd = e.ctrlKey || e.metaKey
   const delta = key === 'arrowup' ? -1 : key === 'arrowdown' ? 1 : 0
+  if (key === 'control' || key === 'meta') {document.body.classList.add('shortcuts'); return}
   if (key === 'escape') escape()
+  else if (cmd && key === 't') appearance()
   else if (cmd && key === 'k') actions()
   else if (cmd && key === 'q') windowAction('quit')
   else if (cmd && key === ',') showSettings()
@@ -243,17 +275,27 @@ function keydown(e) {
     else if (key === 'enter') options[cursor].click()
     else { closeMenu(); focusSearch(); return }
   } else if (settings) return
+  else if (cmd && key === 'j' && current()?.type === 'document') toggle(current(), state.text)
+  else if (e.altKey && delta && !$('preview').hidden) step(current(), state.text, delta)
   else if (key === 'tab') setScope(scopes[(scopes.indexOf(state.scope) + (e.shiftKey ? 3 : 1)) % scopes.length])
   else if (delta && items.length) {moved = true; select((selected + delta + items.length) % items.length)}
   else if (key === 'enter' && !e.repeat) pending.then(() => run(current()))
   else if (cmd && /^[1-9]$/.test(key)) run(items[Number(key)-1])
   else if (cmd && key === 'p' && current()?.type === 'app') pin(current())
   else if (cmd && key === 'o' && current()?.type === 'document') run(current(), 'open')
-  else if (cmd && e.shiftKey && key === 'c' && current()?.type === 'document') run(current(), 'cite')
+  else if (cmd && e.shiftKey && key === 'c' && current()?.line) run(current(), 'cite')
   else return
   e.preventDefault()
 }
 document.addEventListener('keydown', keydown)
+document.addEventListener('keyup', e => { if (!e.metaKey && !e.ctrlKey) document.body.classList.remove('shortcuts') })
+window.onblur = () => document.body.classList.remove('shortcuts')
+$('toggle').title = 'Toggle preview · ' + mod + '+J'
+$('toggle').onclick = () => toggle(current(), state.text)
+$('previous').title = 'Previous · Alt+↑'
+$('next').title = 'Next · Alt+↓'
+$('previous').onclick = () => step(current(), state.text, -1)
+$('next').onclick = () => step(current(), state.text, 1)
 document.addEventListener('pointerdown', e => {
   if (!e.target.closest('#menu,#actions,#scope')) closeMenu()
   if (!settings && e.target !== input) e.preventDefault()
@@ -273,11 +315,12 @@ $('primary').onclick = () => settings ? showSettings(false) : run(current())
 window.onfocus = focusSearch
 async function start() {
   await listen('documents', ({payload}) => {lastReply = payload; acceptReply(payload)})
-  await listen('summon', () => { showSettings(false); setScope('All', true) })
+  await listen('summon', () => { showSettings(false); setScope('All', true); reveal() })
   await search()
   await document.fonts.load('500 14px Inter')
   await document.fonts.ready
   await windowAction('show')
+  reveal()
   focusSearch()
 }
 start().catch(error => { notify(String(error)); windowAction('show') })

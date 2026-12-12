@@ -10,6 +10,10 @@ mod worker;
 use tauri::{Manager, WindowEvent};
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    if desktop::activate_resident() {
+        return;
+    }
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             desktop::summon(app)
@@ -39,6 +43,8 @@ fn main() {
             desktop::launch,
             session::query,
             session::document,
+            session::preview,
+            desktop::layout,
             session::copy_calculation,
             session::choose,
             session::change_source,

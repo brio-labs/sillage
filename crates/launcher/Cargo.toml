@@ -20,6 +20,8 @@ serde = { version = "1", features = ["derive"] }
 walkdir = "2"
 async-channel = "2"
 blake3 = "1"
+hayro = { version = "0.10", default-features = false, features = ["embed-fonts"] }
+image = { version = "0.25", default-features = false, features = ["jpeg","png"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"

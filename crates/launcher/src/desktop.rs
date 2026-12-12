@@ -73,7 +73,9 @@ pub fn copy(window: &WebviewWindow, text: &str) -> Result<(), String> {
 pub fn overlay(window: &WebviewWindow) -> tauri::Result<()> {
     use gtk::prelude::*;
     use gtk_layer_shell::{KeyboardMode, Layer, LayerShell};
-    if gtk_layer_shell::is_supported() {
+    let supported = gtk_layer_shell::is_supported();
+    window.manage(Overlay(supported));
+    if supported {
         let native = window.gtk_window()?;
         if native.is_realized() {
             native.unrealize();
@@ -101,4 +103,53 @@ pub fn chooser_focus(window: &WebviewWindow, choosing: bool) {
             });
         }
     });
+}
+
+#[tauri::command]
+pub async fn layout(window: WebviewWindow, wide: bool, height: u32) -> Result<(), String> {
+    let width = if wide { 1000 } else { 730 };
+    let width = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .map_or(width, |screen| {
+            let available = (screen.size().width as f64 / screen.scale_factor()) as u32;
+            width.min(available.saturating_sub(12))
+        });
+    let size = tauri::LogicalSize::new(width, height.clamp(286, 526));
+    window.set_size(size).map_err(|e| e.to_string())?;
+    // A layer surface is centered by its compositor.
+    #[cfg(all(target_os = "linux", feature = "overlay"))]
+    if window.state::<Overlay>().0 {
+        return Ok(());
+    }
+    window.center().map_err(|e| e.to_string())
+}
+
+#[cfg(all(target_os = "linux", feature = "overlay"))]
+struct Overlay(bool);
+
+/// Reach the single-instance plugin before starting GTK and WebKit in a
+/// second process. Fall back to the plugin's regular startup on any error.
+#[cfg(target_os = "linux")]
+pub fn activate_resident() -> bool {
+    use gtk::{gio, glib::variant::ToVariant};
+    let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
+        return false;
+    };
+    // This application only uses the callback to show the resident window.
+    // Send no process arguments or working directory.
+    let args = (Vec::<String>::new(), "").to_variant();
+    bus.call_sync(
+        Some("io.github.briolabs.sillage.SingleInstance"),
+        "/io/github/briolabs/sillage/SingleInstance",
+        "org.SingleInstance.DBus",
+        "ExecuteCallback",
+        Some(&args),
+        None,
+        gio::DBusCallFlags::NO_AUTO_START,
+        250,
+        gio::Cancellable::NONE,
+    )
+    .is_ok()
 }

@@ -17,7 +17,7 @@ Name=SillageSmokeFixture
 Exec=/usr/bin/touch $sandbox/launched
 DESKTOP
 timeout 40 xvfb-run -a -s "-screen 0 1600x1000x24 -dpi 96" dbus-run-session -- bash -eu -s "$binary" <<'SESSION'
-"$1" &
+scripts/summon-linux.sh "$1" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 focus() {
@@ -52,6 +52,16 @@ xdotool key ctrl+comma Escape
 xdotool type '6*7'
 xdotool key Return
 assert_clipboard 42
+if command -v gdbus >/dev/null; then
+    xdotool key Escape Escape
+    for _ in {1..100}; do
+        if ! xdotool search --onlyvisible --name '^Sillage$' >/dev/null; then break; fi
+        sleep .03
+    done
+    # Fail if the shortcut would start another process instead of waking this one.
+    scripts/summon-linux.sh /bin/false
+    focus
+fi
 xdotool key ctrl+q
 wait "$pid"
 SESSION

@@ -24,6 +24,8 @@ function suggestions(apps, recent) {
 }
 
 function fileKind(name) {
+  if (/\.pdf$/i.test(name)) return ['file', 'rose']
+  if (/\.(png|jpe?g)$/i.test(name)) return ['image', 'mint']
   if (/\.(csv|tsv)$/i.test(name)) return ['table', 'mint']
   if (/\.(rs|py|js|ts|jsx|tsx|json|go|java|cpp|toml|yaml|yml|h|c)$/i.test(name)) return ['code', 'orange']
   return ['file', /\.mdx?$/i.test(name) ? 'violet' : 'blue']
@@ -32,16 +34,16 @@ function fileKind(name) {
 export function groups({text, scope, result, hits, pins, recent}) {
   const term = text.toLowerCase().trim()
   const apps = result.apps.map(([id, name]) => ({
-    id, key: 'app-' + id, name, type: 'app', meta: 'Application', primary: 'Open Application', pinned: pins.has(id)
+    id, key: 'app-' + id, name, type: 'app', primary: 'Open Application', pinned: pins.has(id)
   }))
-  const docs = hits.map(({name, line, excerpt, path}, id) => {
+  const docs = hits.map(({name, line, lines, excerpt, path}, id) => {
     const [icon, color] = fileKind(name)
-    return { type: 'document', key: 'doc-' + id, id, serial: result.serial, name, icon, color, path, line,
+    return { type: 'document', key: 'doc-' + id, id, serial: result.serial, name, icon, color, path, line, lines, page: 0, pages: 1,
       detail: excerpt || path, meta: line ? 'Line ' + line : 'File', primary: line ? 'Copy Passage' : 'Copy Path' }
   })
   const actions = commands.filter(command => term.split(/\s+/).every(word =>
     (command.name + ' ' + command.keywords).toLowerCase().includes(word)
-  )).map(item => ({...item, type: 'command', meta: 'Command'}))
+  )).map(item => ({...item, type: 'command'}))
   const output = []
   function add(label, rows) { if (rows.length) output.push({label, rows}) }
 
